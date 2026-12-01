@@ -176,8 +176,12 @@ UINT usb_device_descriptor_register_class(USB_DEVICE_ClASS_TYPE class_type,
       if ((device_handle.device_class_list[class_index].device_class_type == USBD_CLASS_TYPE_AUDIO_10) ||
           (device_handle.device_class_list[class_index].device_class_type == USBD_CLASS_TYPE_AUDIO_20))
       {
+#if (USBD_AUDIO_RECORD_ENABLED == 1U) || (USBD_AUDIO_PLAY_ENABLED == 1U)
         class_interfaces->next_interface = &class_interfaces[1];
+#endif
+#if (USBD_AUDIO_RECORD_ENABLED == 1U) && (USBD_AUDIO_PLAY_ENABLED == 1U)
         class_interfaces[1].next_interface = &class_interfaces[2];
+#endif
       }
 #endif /* USBD_AUDIO_CLASS_ACTIVATED */
 
@@ -360,8 +364,24 @@ static UINT usb_device_framework_builder(USB_DEVICE_HANDLE *p_device, UCHAR *fra
   USB_DEVICE_INTERFACE_HANDLE           *p_interface;
   ULONG device_framework_size = 0U;
   ULONG config_framework_size = 0U;
+  ULONG framework_capacity = USBD_FRAMEWORK_FS_MAX_LENGTH;
+  ULONG header_size = sizeof(USB_DEVICE_DESC) + sizeof(USBD_CONFIGURATION_DESC);
   static UCHAR *config_framework_pointer;
   static UCHAR *device_framework_pointer;
+
+#if USBD_HIGH_SPEED_SUPPORTED == 1U
+  if (device_speed == UX_HIGH_SPEED_DEVICE)
+  {
+    framework_capacity = USBD_FRAMEWORK_HS_MAX_LENGTH;
+    header_size += sizeof(USBD_QUALIFIER_DESC);
+  }
+#endif /* USBD_HIGH_SPEED_SUPPORTED */
+
+  /* Reject undersized buffers before writing even the common descriptors.  */
+  if (header_size > framework_capacity)
+  {
+    return USBD_DESCRIPTOR_MEMORY_INSUFFICIENT;
+  }
 
   device_framework_pointer = (UCHAR *) framework_pointer;
 
@@ -551,16 +571,7 @@ static UINT usb_device_framework_builder(USB_DEVICE_HANDLE *p_device, UCHAR *fra
 
   *framework_length = device_framework_size + config_framework_size;
 
-#if USBD_HIGH_SPEED_SUPPORTED == 1U
-
-  if ((device_speed == UX_HIGH_SPEED_DEVICE) && (*framework_length > USBD_FRAMEWORK_HS_MAX_LENGTH))
-  {
-    return USBD_DESCRIPTOR_MEMORY_INSUFFICIENT;
-  }
-
-#endif /* USBD_HIGH_SPEED_SUPPORTED */
-
-  if ((device_speed == UX_FULL_SPEED_DEVICE) && (*framework_length > USBD_FRAMEWORK_FS_MAX_LENGTH))
+  if (*framework_length > framework_capacity)
   {
     return USBD_DESCRIPTOR_MEMORY_INSUFFICIENT;
   }
@@ -864,9 +875,10 @@ static UINT usb_device_dfu_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_inte
 #endif /* USBD_DFU_CLASS_ACTIVATED */
 
 #if USBD_AUDIO_CLASS_ACTIVATED == 1U
+#if USBD_AUDIO_VERSION == USBD_AUDIO_VERSION_02_00
 /**
   * @brief  usb_device_audio_framework_builder
-  *         Configure and Append the AUDIO Descriptor
+  *         Configure and Append the AUDIO 2.0 Descriptor
   * @retval none
   */
 static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_interface,
@@ -887,25 +899,50 @@ static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_in
   USBD_AUDIO_FORMAT_TYPE_DESC *p_audio_format_desc = UX_NULL;
   USBD_AUDIO_CS_EP_DESC *p_audio_cs_ep_desc = UX_NULL;
   USB_DEVICE_INTERFACE_HANDLE *p_audio_control_interface = UX_NULL;
+#if USBD_AUDIO_RECORD_ENABLED == 1U
   USB_DEVICE_INTERFACE_HANDLE *p_audio_stream_in_interface = UX_NULL;
+#endif
   USB_DEVICE_INTERFACE_HANDLE *p_audio_stream_out_interface = UX_NULL;
   USB_DEVICE_INTERFACE_HANDLE *p_audio_stream_interface_alt = UX_NULL;
   USB_DEVICE_ENDPOINT_HANDLE *p_audio_control_endpoint = UX_NULL;
   USB_DEVICE_ENDPOINT_HANDLE *p_audio_endpoint = UX_NULL;
+#if USBD_COMPOSITE_USE_IAD == 1U
+  USBD_IAD_DESC *p_audio_iad_desc = UX_NULL;
+#endif /* USBD_COMPOSITE_USE_IAD */
 
   UX_PARAMETER_NOT_USED(device_speed);
 
   p_audio_control_interface = (USB_DEVICE_INTERFACE_HANDLE *) p_interface;
 
   if ((p_audio_control_interface == UX_NULL) ||
-      (p_audio_control_interface->next_interface == UX_NULL) ||
-      (p_audio_control_interface->next_interface->next_interface == UX_NULL))
+      (p_audio_control_interface->next_interface == UX_NULL))
   {
     return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
   }
 
+#if USBD_AUDIO_RECORD_ENABLED == 1U
   p_audio_stream_in_interface = p_audio_control_interface->next_interface;
+#if USBD_AUDIO_PLAY_ENABLED == 1U
   p_audio_stream_out_interface = p_audio_stream_in_interface->next_interface;
+#endif
+#elif USBD_AUDIO_PLAY_ENABLED == 1U
+  p_audio_stream_out_interface = p_audio_control_interface->next_interface;
+#else
+  return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+#endif
+
+#if USBD_COMPOSITE_USE_IAD == 1U
+  p_audio_iad_desc = (USBD_IAD_DESC *)((ULONG)p_config_framework + *config_framework_size);
+  p_audio_iad_desc->bLength = (UCHAR)sizeof(USBD_IAD_DESC);
+  p_audio_iad_desc->bDescriptorType = USB_DESC_TYPE_IAD;
+  p_audio_iad_desc->bFirstInterface = p_audio_control_interface->interface_numbers;
+  p_audio_iad_desc->bInterfaceCount = (UCHAR)(1U + USBD_AUDIO_RECORD_ENABLED + USBD_AUDIO_PLAY_ENABLED);
+  p_audio_iad_desc->bFunctionClass = UX_DEVICE_CLASS_AUDIO_FUNCTION_CLASS;
+  p_audio_iad_desc->bFunctionSubClass = UX_DEVICE_CLASS_AUDIO_FUNCTION_SUBCLASS_UNDEFINED;
+  p_audio_iad_desc->bFunctionProtocol = UX_DEVICE_CLASS_AUDIO_FUNCTION_PROTOCOL_VERSION_02_00;
+  p_audio_iad_desc->iFunction = 0U;
+  *config_framework_size += (ULONG)sizeof(USBD_IAD_DESC);
+#endif /* USBD_COMPOSITE_USE_IAD */
 
   usb_device_framework_set_interface((ULONG) p_config_framework, config_framework_size,
                                      p_audio_itf_desc, p_audio_control_interface);
@@ -918,7 +955,7 @@ static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_in
   p_audio_ac_desc->bDescriptorSubtype = 0x01U;
   p_audio_ac_desc->bcdADC = 0x0200U;
   p_audio_ac_desc->bCategory = USBD_AUDIO_CATEGORY;
-  p_audio_ac_desc->wTotalLength = USBD_AUDIO_CONTROL_INTERFACE_SIZE;
+  p_audio_ac_desc->wTotalLength = (USHORT) USBD_AUDIO_CONTROL_INTERFACE_SIZE;
   p_audio_ac_desc->bmControls = 0x00U;
   *config_framework_size += (ULONG) sizeof(USBD_AUDIO_AC_CS_IF_DESC);
 
@@ -933,6 +970,7 @@ static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_in
   p_audio_clock_desc->iClockSource = 0x00U;
   *config_framework_size += (ULONG) sizeof(USBD_AUDIO_CLOCK_SOURCE_DESC);
 
+#if USBD_AUDIO_RECORD_ENABLED == 1U
   p_audio_input_terminal_desc = (USBD_AUDIO_INPUT_TERMINAL_DESC *) ((ULONG) p_config_framework + *config_framework_size);
   p_audio_input_terminal_desc->bLength = (UCHAR) sizeof(USBD_AUDIO_INPUT_TERMINAL_DESC);
   p_audio_input_terminal_desc->bDescriptorType = 0x24U;
@@ -972,7 +1010,9 @@ static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_in
   p_audio_output_terminal_desc->bmaControls = 0x0000U;
   p_audio_output_terminal_desc->iTerminal = 0x00U;
   *config_framework_size += (ULONG) sizeof(USBD_AUDIO_OUTPUT_TERMINAL_DESC);
+#endif /* USBD_AUDIO_RECORD_ENABLED */
 
+#if USBD_AUDIO_PLAY_ENABLED == 1U
   p_audio_input_terminal_desc = (USBD_AUDIO_INPUT_TERMINAL_DESC *) ((ULONG) p_config_framework + *config_framework_size);
   p_audio_input_terminal_desc->bLength = (UCHAR) sizeof(USBD_AUDIO_INPUT_TERMINAL_DESC);
   p_audio_input_terminal_desc->bDescriptorType = 0x24U;
@@ -1012,6 +1052,7 @@ static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_in
   p_audio_output_terminal_desc->bmaControls = 0x0000U;
   p_audio_output_terminal_desc->iTerminal = 0x00U;
   *config_framework_size += (ULONG) sizeof(USBD_AUDIO_OUTPUT_TERMINAL_DESC);
+#endif /* USBD_AUDIO_PLAY_ENABLED */
 
   if (p_audio_control_interface->endpoints_numbers > 0U)
   {
@@ -1026,6 +1067,7 @@ static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_in
                                       p_audio_ep_desc, p_audio_control_endpoint, device_speed);
   }
 
+#if USBD_AUDIO_RECORD_ENABLED == 1U
   usb_device_framework_set_interface((ULONG) p_config_framework, config_framework_size,
                                      p_audio_itf_desc, p_audio_stream_in_interface);
 
@@ -1082,7 +1124,9 @@ static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_in
   p_audio_cs_ep_desc->bLockDelayUnits = 0x00U;
   p_audio_cs_ep_desc->wLockDelay = 0x0000U;
   *config_framework_size += (ULONG) sizeof(USBD_AUDIO_CS_EP_DESC);
+#endif
 
+#if USBD_AUDIO_PLAY_ENABLED == 1U
   usb_device_framework_set_interface((ULONG) p_config_framework, config_framework_size,
                                      p_audio_itf_desc, p_audio_stream_out_interface);
 
@@ -1147,12 +1191,460 @@ static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_in
                                       p_audio_ep_desc, p_audio_endpoint, device_speed);
 
   }
+#endif /* USBD_AUDIO_PLAY_ENABLED */
 
   ((USBD_CONFIGURATION_DESC *)p_config_framework)->wTotalLength = *config_framework_size;
   ((USBD_CONFIGURATION_DESC *)p_config_framework)->bNumInterfaces += interface_index;
 
   return USBD_DESCRIPTOR_SUCCESS;
 }
+
+#else /* USBD_AUDIO_VERSION == USBD_AUDIO_VERSION_01_00 */
+
+/**
+  * @brief  usb_device_audio10_set_data_endpoint
+  *         Append a UAC 1.0 standard audio data endpoint descriptor. Unlike the
+  *         generic endpoint descriptor it carries the two extra bRefresh and
+  *         bSynchAddress fields.
+  * @retval status
+  */
+static UINT usb_device_audio10_set_data_endpoint(ULONG p_config_framework,
+                                                 ULONG *config_framework_size,
+                                                 USB_DEVICE_ENDPOINT_HANDLE *p_endpoint,
+                                                 UCHAR device_speed,
+                                                 UCHAR synch_address)
+{
+  USBD_ENDPOINT_DESC *p_audio_ep_desc;
+  UCHAR *p_audio_ep_extra;
+  UINT status;
+
+  p_audio_ep_desc = (USBD_ENDPOINT_DESC *)((ULONG)p_config_framework + *config_framework_size);
+
+  status = usb_device_framework_set_endpoint(p_config_framework, config_framework_size,
+                                             p_audio_ep_desc, p_endpoint, device_speed);
+
+  if (status != USBD_DESCRIPTOR_SUCCESS)
+  {
+    return status;
+  }
+
+  /* Extend the standard endpoint descriptor with bRefresh and bSynchAddress.  */
+  p_audio_ep_desc->bLength = (UCHAR)(sizeof(USBD_ENDPOINT_DESC) + 2U);
+
+  p_audio_ep_extra = (UCHAR *)((ULONG)p_config_framework + *config_framework_size);
+  p_audio_ep_extra[0] = 0x00U;
+  p_audio_ep_extra[1] = synch_address;
+  *config_framework_size += 2U;
+
+  return USBD_DESCRIPTOR_SUCCESS;
+}
+
+/**
+  * @brief  usb_device_audio10_set_feature_unit
+  *         Append a UAC 1.0 feature unit descriptor. The bmaControls array holds
+  *         one byte per channel plus the master channel entry and is followed by
+  *         the iFeature string index.
+  * @retval none
+  */
+static VOID usb_device_audio10_set_feature_unit(ULONG p_config_framework,
+                                                ULONG *config_framework_size,
+                                                UCHAR unit_id,
+                                                UCHAR source_id)
+{
+  USBD_AUDIO10_FEATURE_UNIT_DESC *p_audio_feature_desc;
+  UCHAR *p_audio_feature_controls;
+  UCHAR channel_index;
+
+  p_audio_feature_desc = (USBD_AUDIO10_FEATURE_UNIT_DESC *)((ULONG)p_config_framework + *config_framework_size);
+  p_audio_feature_desc->bLength = (UCHAR)USBD_AUDIO10_FEATURE_UNIT_SIZE;
+  p_audio_feature_desc->bDescriptorType = 0x24U;
+  p_audio_feature_desc->bDescriptorSubtype = 0x06U;
+  p_audio_feature_desc->bUnitID = unit_id;
+  p_audio_feature_desc->bSourceID = source_id;
+  p_audio_feature_desc->bControlSize = 0x01U;
+  *config_framework_size += (ULONG)sizeof(USBD_AUDIO10_FEATURE_UNIT_DESC);
+
+  p_audio_feature_controls = (UCHAR *)((ULONG)p_config_framework + *config_framework_size);
+
+  /* Master channel holds the mute and volume controls.  */
+  p_audio_feature_controls[0] = (UCHAR)(USBD_AUDIO10_FU_CONTROL_MUTE | USBD_AUDIO10_FU_CONTROL_VOLUME);
+
+  for (channel_index = 1U; channel_index <= USBD_AUDIO_CHANNEL_COUNT; channel_index++)
+  {
+    p_audio_feature_controls[channel_index] = 0x00U;
+  }
+
+  /* iFeature.  */
+  p_audio_feature_controls[USBD_AUDIO_CHANNEL_COUNT + 1U] = 0x00U;
+
+  *config_framework_size += (ULONG)USBD_AUDIO_CHANNEL_COUNT + 2UL;
+}
+
+/**
+  * @brief  usb_device_audio10_set_stream_descriptors
+  *         Append the UAC 1.0 class specific audio streaming interface and type I
+  *         format descriptors.
+  * @retval none
+  */
+static VOID usb_device_audio10_set_stream_descriptors(ULONG p_config_framework,
+                                                      ULONG *config_framework_size,
+                                                      UCHAR terminal_link)
+{
+  USBD_AUDIO10_AS_CS_IF_DESC *p_audio_as_desc;
+  USBD_AUDIO10_FORMAT_TYPE_DESC *p_audio_format_desc;
+
+  p_audio_as_desc = (USBD_AUDIO10_AS_CS_IF_DESC *)((ULONG)p_config_framework + *config_framework_size);
+  p_audio_as_desc->bLength = (UCHAR)sizeof(USBD_AUDIO10_AS_CS_IF_DESC);
+  p_audio_as_desc->bDescriptorType = 0x24U;
+  p_audio_as_desc->bDescriptorSubtype = 0x01U;
+  p_audio_as_desc->bTerminalLink = terminal_link;
+  p_audio_as_desc->bDelay = 0x01U;
+  p_audio_as_desc->wFormatTag = USBD_AUDIO10_FORMAT_TAG_PCM;
+  *config_framework_size += (ULONG)sizeof(USBD_AUDIO10_AS_CS_IF_DESC);
+
+  p_audio_format_desc = (USBD_AUDIO10_FORMAT_TYPE_DESC *)((ULONG)p_config_framework + *config_framework_size);
+  p_audio_format_desc->bLength = (UCHAR)sizeof(USBD_AUDIO10_FORMAT_TYPE_DESC);
+  p_audio_format_desc->bDescriptorType = 0x24U;
+  p_audio_format_desc->bDescriptorSubtype = 0x02U;
+  p_audio_format_desc->bFormatType = 0x01U;
+  p_audio_format_desc->bNrChannels = USBD_AUDIO_CHANNEL_COUNT;
+  p_audio_format_desc->bSubframeSize = USBD_AUDIO_RES_BYTE;
+  p_audio_format_desc->bBitResolution = USBD_AUDIO_RES_BIT;
+
+  /* A single discrete sampling frequency coded on three bytes.  */
+  p_audio_format_desc->bSamFreqType = 0x01U;
+  p_audio_format_desc->tSamFreq[0] = (UCHAR)(USBD_AUDIO_SAMPLING_FREQUENCY & 0xFFU);
+  p_audio_format_desc->tSamFreq[1] = (UCHAR)((USBD_AUDIO_SAMPLING_FREQUENCY >> 8) & 0xFFU);
+  p_audio_format_desc->tSamFreq[2] = (UCHAR)((USBD_AUDIO_SAMPLING_FREQUENCY >> 16) & 0xFFU);
+  *config_framework_size += (ULONG)sizeof(USBD_AUDIO10_FORMAT_TYPE_DESC);
+}
+
+/**
+  * @brief  usb_device_audio10_set_cs_endpoint
+  *         Append the UAC 1.0 class specific audio data endpoint descriptor.
+  * @retval none
+  */
+static VOID usb_device_audio10_set_cs_endpoint(ULONG p_config_framework,
+                                               ULONG *config_framework_size)
+{
+  USBD_AUDIO10_CS_EP_DESC *p_audio_cs_ep_desc;
+
+  p_audio_cs_ep_desc = (USBD_AUDIO10_CS_EP_DESC *)((ULONG)p_config_framework + *config_framework_size);
+  p_audio_cs_ep_desc->bLength = (UCHAR)sizeof(USBD_AUDIO10_CS_EP_DESC);
+  p_audio_cs_ep_desc->bDescriptorType = 0x25U;
+  p_audio_cs_ep_desc->bDescriptorSubtype = 0x01U;
+
+  /* D0: sampling frequency control supported on the endpoint.  */
+  p_audio_cs_ep_desc->bmAttributes = 0x01U;
+  p_audio_cs_ep_desc->bLockDelayUnits = 0x00U;
+  p_audio_cs_ep_desc->wLockDelay = 0x0000U;
+  *config_framework_size += (ULONG)sizeof(USBD_AUDIO10_CS_EP_DESC);
+}
+
+/**
+  * @brief  usb_device_audio_framework_builder
+  *         Configure and Append the AUDIO 1.0 Descriptor
+  * @retval none
+  */
+static UINT usb_device_audio_framework_builder(USB_DEVICE_INTERFACE_HANDLE *p_interface,
+                                               ULONG p_config_framework,
+                                               ULONG *config_framework_size,
+                                               UCHAR device_speed)
+{
+  ULONG framework_capacity = USBD_FRAMEWORK_FS_MAX_LENGTH;
+  ULONG audio_framework_size = (ULONG)sizeof(USB_DEVICE_DESC) +
+                               (ULONG)sizeof(USBD_INTERFACE_DESC) +
+                               (ULONG)USBD_AUDIO_CONTROL_INTERFACE_SIZE +
+                               (ULONG)USBD_AUDIO_STREAM_ITF_COUNT *
+                               (ULONG)USBD_AUDIO10_STREAM_DESCRIPTORS_SIZE;
+  UCHAR interface_index = 0U;
+  UCHAR stream_interface_number = 0U;
+#if USBD_AUDIO_PLAY_ENABLED == 1U
+  UCHAR synch_address = 0U;
+#endif /* USBD_AUDIO_PLAY_ENABLED */
+  USBD_INTERFACE_DESC *p_audio_itf_desc = UX_NULL;
+  USBD_ENDPOINT_DESC *p_audio_ep_desc = UX_NULL;
+  USBD_AUDIO10_AC_CS_IF_DESC *p_audio_ac_desc = UX_NULL;
+  UCHAR *p_audio_ac_collection = UX_NULL;
+  USBD_AUDIO10_INPUT_TERMINAL_DESC *p_audio_input_terminal_desc = UX_NULL;
+  USBD_AUDIO10_OUTPUT_TERMINAL_DESC *p_audio_output_terminal_desc = UX_NULL;
+  USB_DEVICE_INTERFACE_HANDLE *p_audio_control_interface = UX_NULL;
+#if USBD_AUDIO_RECORD_ENABLED == 1U
+  USB_DEVICE_INTERFACE_HANDLE *p_audio_stream_in_interface = UX_NULL;
+#endif /* USBD_AUDIO_RECORD_ENABLED */
+  USB_DEVICE_INTERFACE_HANDLE *p_audio_stream_out_interface = UX_NULL;
+  USB_DEVICE_INTERFACE_HANDLE *p_audio_stream_interface_alt = UX_NULL;
+  USB_DEVICE_ENDPOINT_HANDLE *p_audio_control_endpoint = UX_NULL;
+  USB_DEVICE_ENDPOINT_HANDLE *p_audio_endpoint = UX_NULL;
+#if USBD_COMPOSITE_USE_IAD == 1U
+  USBD_IAD_DESC *p_audio_iad_desc = UX_NULL;
+#endif /* USBD_COMPOSITE_USE_IAD */
+
+  p_audio_control_interface = (USB_DEVICE_INTERFACE_HANDLE *) p_interface;
+
+  if ((p_audio_control_interface == UX_NULL) ||
+      (p_audio_control_interface->next_interface == UX_NULL))
+  {
+    return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+  }
+
+#if USBD_AUDIO_RECORD_ENABLED == 1U
+  p_audio_stream_in_interface = p_audio_control_interface->next_interface;
+#if USBD_AUDIO_PLAY_ENABLED == 1U
+  p_audio_stream_out_interface = p_audio_stream_in_interface->next_interface;
+#endif /* USBD_AUDIO_PLAY_ENABLED */
+#elif USBD_AUDIO_PLAY_ENABLED == 1U
+  p_audio_stream_out_interface = p_audio_control_interface->next_interface;
+#else
+  return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+#endif /* USBD_AUDIO_RECORD_ENABLED */
+
+  /* Check the complete UAC 1.0 append, including the preceding device header. */
+#if USBD_HIGH_SPEED_SUPPORTED == 1U
+  if (device_speed == UX_HIGH_SPEED_DEVICE)
+  {
+    framework_capacity = USBD_FRAMEWORK_HS_MAX_LENGTH;
+    audio_framework_size += (ULONG)sizeof(USBD_QUALIFIER_DESC);
+  }
+#endif /* USBD_HIGH_SPEED_SUPPORTED */
+#if USBD_COMPOSITE_USE_IAD == 1U
+  audio_framework_size += (ULONG)sizeof(USBD_IAD_DESC);
+#endif /* USBD_COMPOSITE_USE_IAD */
+
+  if (p_audio_control_interface->endpoints_numbers > 0U)
+  {
+    audio_framework_size += (ULONG)sizeof(USBD_ENDPOINT_DESC);
+  }
+
+#if USBD_AUDIO_PLAY_ENABLED == 1U
+  if ((p_audio_stream_out_interface == UX_NULL) ||
+      (p_audio_stream_out_interface->next_alt_setting == UX_NULL))
+  {
+    return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+  }
+
+  if (p_audio_stream_out_interface->next_alt_setting->endpoints_numbers > 1U)
+  {
+    audio_framework_size += (ULONG)sizeof(USBD_ENDPOINT_DESC) + 2UL;
+  }
+#endif /* USBD_AUDIO_PLAY_ENABLED */
+
+  if ((*config_framework_size > framework_capacity) ||
+      (audio_framework_size > (framework_capacity - *config_framework_size)))
+  {
+    return USBD_DESCRIPTOR_MEMORY_INSUFFICIENT;
+  }
+
+#if USBD_COMPOSITE_USE_IAD == 1U
+  p_audio_iad_desc = (USBD_IAD_DESC *)((ULONG)p_config_framework + *config_framework_size);
+  p_audio_iad_desc->bLength = (UCHAR)sizeof(USBD_IAD_DESC);
+  p_audio_iad_desc->bDescriptorType = USB_DESC_TYPE_IAD;
+  p_audio_iad_desc->bFirstInterface = p_audio_control_interface->interface_numbers;
+  p_audio_iad_desc->bInterfaceCount = (UCHAR)(1U + USBD_AUDIO_STREAM_ITF_COUNT);
+  p_audio_iad_desc->bFunctionClass = UX_DEVICE_CLASS_AUDIO_FUNCTION_CLASS;
+  p_audio_iad_desc->bFunctionSubClass = UX_DEVICE_CLASS_AUDIO_FUNCTION_SUBCLASS_UNDEFINED;
+  p_audio_iad_desc->bFunctionProtocol = UX_DEVICE_CLASS_AUDIO_FUNCTION_PROTOCOL_UNDEFINED;
+  p_audio_iad_desc->iFunction = 0U;
+  *config_framework_size += (ULONG)sizeof(USBD_IAD_DESC);
+#endif /* USBD_COMPOSITE_USE_IAD */
+
+  usb_device_framework_set_interface((ULONG) p_config_framework, config_framework_size,
+                                     p_audio_itf_desc, p_audio_control_interface);
+
+  interface_index++;
+
+  p_audio_ac_desc = (USBD_AUDIO10_AC_CS_IF_DESC *) ((ULONG) p_config_framework + *config_framework_size);
+  p_audio_ac_desc->bLength = (UCHAR) USBD_AUDIO10_AC_HEADER_SIZE;
+  p_audio_ac_desc->bDescriptorType = 0x24U;
+  p_audio_ac_desc->bDescriptorSubtype = 0x01U;
+  p_audio_ac_desc->bcdADC = 0x0100U;
+  p_audio_ac_desc->wTotalLength = (USHORT) USBD_AUDIO_CONTROL_INTERFACE_SIZE;
+  p_audio_ac_desc->bInCollection = (UCHAR) USBD_AUDIO_STREAM_ITF_COUNT;
+  *config_framework_size += (ULONG) sizeof(USBD_AUDIO10_AC_CS_IF_DESC);
+
+  /* baInterfaceNr, one entry per audio streaming interface of the collection.  */
+  p_audio_ac_collection = (UCHAR *) ((ULONG) p_config_framework + *config_framework_size);
+  *config_framework_size += (ULONG) USBD_AUDIO_STREAM_ITF_COUNT;
+
+#if USBD_AUDIO_RECORD_ENABLED == 1U
+  p_audio_ac_collection[0] = p_audio_stream_in_interface->interface_numbers;
+#if USBD_AUDIO_PLAY_ENABLED == 1U
+  p_audio_ac_collection[1] = p_audio_stream_out_interface->interface_numbers;
+#endif /* USBD_AUDIO_PLAY_ENABLED */
+#else
+  p_audio_ac_collection[0] = p_audio_stream_out_interface->interface_numbers;
+#endif /* USBD_AUDIO_RECORD_ENABLED */
+
+#if USBD_AUDIO_RECORD_ENABLED == 1U
+  p_audio_input_terminal_desc = (USBD_AUDIO10_INPUT_TERMINAL_DESC *) ((ULONG) p_config_framework + *config_framework_size);
+  p_audio_input_terminal_desc->bLength = (UCHAR) sizeof(USBD_AUDIO10_INPUT_TERMINAL_DESC);
+  p_audio_input_terminal_desc->bDescriptorType = 0x24U;
+  p_audio_input_terminal_desc->bDescriptorSubtype = 0x02U;
+  p_audio_input_terminal_desc->bTerminalID = USBD_AUDIO_CAPTURE_TERMINAL_INPUT_ID;
+  p_audio_input_terminal_desc->wTerminalType = 0x0201U;
+  p_audio_input_terminal_desc->bAssocTerminal = 0x00U;
+  p_audio_input_terminal_desc->bNrChannels = USBD_AUDIO_CHANNEL_COUNT;
+  p_audio_input_terminal_desc->wChannelConfig = (USHORT) USBD_AUDIO_CHANNEL_MAP;
+  p_audio_input_terminal_desc->iChannelNames = 0x00U;
+  p_audio_input_terminal_desc->iTerminal = 0x00U;
+  *config_framework_size += (ULONG) sizeof(USBD_AUDIO10_INPUT_TERMINAL_DESC);
+
+  usb_device_audio10_set_feature_unit((ULONG) p_config_framework, config_framework_size,
+                                      USBD_AUDIO_CAPTURE_FEATURE_UNIT_ID,
+                                      USBD_AUDIO_CAPTURE_TERMINAL_INPUT_ID);
+
+  p_audio_output_terminal_desc = (USBD_AUDIO10_OUTPUT_TERMINAL_DESC *) ((ULONG) p_config_framework + *config_framework_size);
+  p_audio_output_terminal_desc->bLength = (UCHAR) sizeof(USBD_AUDIO10_OUTPUT_TERMINAL_DESC);
+  p_audio_output_terminal_desc->bDescriptorType = 0x24U;
+  p_audio_output_terminal_desc->bDescriptorSubtype = 0x03U;
+  p_audio_output_terminal_desc->bTerminalID = USBD_AUDIO_CAPTURE_TERMINAL_OUTPUT_ID;
+  p_audio_output_terminal_desc->wTerminalType = 0x0101U;
+  p_audio_output_terminal_desc->bAssocTerminal = 0x00U;
+  p_audio_output_terminal_desc->bSourceID = USBD_AUDIO_CAPTURE_FEATURE_UNIT_ID;
+  p_audio_output_terminal_desc->iTerminal = 0x00U;
+  *config_framework_size += (ULONG) sizeof(USBD_AUDIO10_OUTPUT_TERMINAL_DESC);
+#endif /* USBD_AUDIO_RECORD_ENABLED */
+
+#if USBD_AUDIO_PLAY_ENABLED == 1U
+  p_audio_input_terminal_desc = (USBD_AUDIO10_INPUT_TERMINAL_DESC *) ((ULONG) p_config_framework + *config_framework_size);
+  p_audio_input_terminal_desc->bLength = (UCHAR) sizeof(USBD_AUDIO10_INPUT_TERMINAL_DESC);
+  p_audio_input_terminal_desc->bDescriptorType = 0x24U;
+  p_audio_input_terminal_desc->bDescriptorSubtype = 0x02U;
+  p_audio_input_terminal_desc->bTerminalID = USBD_AUDIO_PLAY_TERMINAL_INPUT_ID;
+  p_audio_input_terminal_desc->wTerminalType = 0x0101U;
+  p_audio_input_terminal_desc->bAssocTerminal = 0x00U;
+  p_audio_input_terminal_desc->bNrChannels = USBD_AUDIO_CHANNEL_COUNT;
+  p_audio_input_terminal_desc->wChannelConfig = (USHORT) USBD_AUDIO_CHANNEL_MAP;
+  p_audio_input_terminal_desc->iChannelNames = 0x00U;
+  p_audio_input_terminal_desc->iTerminal = 0x00U;
+  *config_framework_size += (ULONG) sizeof(USBD_AUDIO10_INPUT_TERMINAL_DESC);
+
+  usb_device_audio10_set_feature_unit((ULONG) p_config_framework, config_framework_size,
+                                      USBD_AUDIO_PLAY_FEATURE_UNIT_ID,
+                                      USBD_AUDIO_PLAY_TERMINAL_INPUT_ID);
+
+  p_audio_output_terminal_desc = (USBD_AUDIO10_OUTPUT_TERMINAL_DESC *) ((ULONG) p_config_framework + *config_framework_size);
+  p_audio_output_terminal_desc->bLength = (UCHAR) sizeof(USBD_AUDIO10_OUTPUT_TERMINAL_DESC);
+  p_audio_output_terminal_desc->bDescriptorType = 0x24U;
+  p_audio_output_terminal_desc->bDescriptorSubtype = 0x03U;
+  p_audio_output_terminal_desc->bTerminalID = USBD_AUDIO_PLAY_TERMINAL_OUTPUT_ID;
+  p_audio_output_terminal_desc->wTerminalType = 0x0301U;
+  p_audio_output_terminal_desc->bAssocTerminal = 0x00U;
+  p_audio_output_terminal_desc->bSourceID = USBD_AUDIO_PLAY_FEATURE_UNIT_ID;
+  p_audio_output_terminal_desc->iTerminal = 0x00U;
+  *config_framework_size += (ULONG) sizeof(USBD_AUDIO10_OUTPUT_TERMINAL_DESC);
+#endif /* USBD_AUDIO_PLAY_ENABLED */
+
+  if (p_audio_control_interface->endpoints_numbers > 0U)
+  {
+    p_audio_control_endpoint = p_audio_control_interface->device_endpoint;
+
+    if (p_audio_control_endpoint == UX_NULL)
+    {
+      return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+    }
+
+    usb_device_framework_set_endpoint((ULONG) p_config_framework, config_framework_size,
+                                      p_audio_ep_desc, p_audio_control_endpoint, device_speed);
+  }
+
+#if USBD_AUDIO_RECORD_ENABLED == 1U
+  usb_device_framework_set_interface((ULONG) p_config_framework, config_framework_size,
+                                     p_audio_itf_desc, p_audio_stream_in_interface);
+
+  stream_interface_number = p_audio_stream_in_interface->interface_numbers;
+  p_audio_stream_interface_alt = p_audio_stream_in_interface->next_alt_setting;
+  if (p_audio_stream_interface_alt == UX_NULL)
+  {
+    return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+  }
+
+  p_audio_stream_interface_alt->interface_numbers = stream_interface_number;
+
+  usb_device_framework_set_interface((ULONG) p_config_framework, config_framework_size,
+                                     p_audio_itf_desc, p_audio_stream_interface_alt);
+  interface_index++;
+
+  usb_device_audio10_set_stream_descriptors((ULONG) p_config_framework, config_framework_size,
+                                            USBD_AUDIO_CAPTURE_TERMINAL_OUTPUT_ID);
+
+  p_audio_endpoint = (USB_DEVICE_ENDPOINT_HANDLE *) p_audio_stream_interface_alt->device_endpoint;
+  if (p_audio_endpoint == UX_NULL)
+  {
+    return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+  }
+
+  /* The capture stream is implicitly synchronized, it has no synch endpoint.  */
+  if (usb_device_audio10_set_data_endpoint((ULONG) p_config_framework, config_framework_size,
+                                           p_audio_endpoint, device_speed,
+                                           0x00U) != USBD_DESCRIPTOR_SUCCESS)
+  {
+    return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+  }
+
+  usb_device_audio10_set_cs_endpoint((ULONG) p_config_framework, config_framework_size);
+#endif /* USBD_AUDIO_RECORD_ENABLED */
+
+#if USBD_AUDIO_PLAY_ENABLED == 1U
+  usb_device_framework_set_interface((ULONG) p_config_framework, config_framework_size,
+                                     p_audio_itf_desc, p_audio_stream_out_interface);
+
+  stream_interface_number = p_audio_stream_out_interface->interface_numbers;
+  p_audio_stream_interface_alt = p_audio_stream_out_interface->next_alt_setting;
+  if (p_audio_stream_interface_alt == UX_NULL)
+  {
+    return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+  }
+
+  p_audio_stream_interface_alt->interface_numbers = stream_interface_number;
+
+  usb_device_framework_set_interface((ULONG) p_config_framework, config_framework_size,
+                                     p_audio_itf_desc, p_audio_stream_interface_alt);
+  interface_index++;
+
+  usb_device_audio10_set_stream_descriptors((ULONG) p_config_framework, config_framework_size,
+                                            USBD_AUDIO_PLAY_TERMINAL_INPUT_ID);
+
+  p_audio_endpoint = (USB_DEVICE_ENDPOINT_HANDLE *) p_audio_stream_interface_alt->device_endpoint;
+  if (p_audio_endpoint == UX_NULL)
+  {
+    return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+  }
+
+  /* The data endpoint points to its synch endpoint, when the feedback is used.  */
+  if (p_audio_stream_interface_alt->endpoints_numbers > 1U)
+  {
+    synch_address = p_audio_stream_interface_alt->device_endpoint[1].endpoint_add;
+  }
+
+  if (usb_device_audio10_set_data_endpoint((ULONG) p_config_framework, config_framework_size,
+                                           p_audio_endpoint, device_speed,
+                                           synch_address) != USBD_DESCRIPTOR_SUCCESS)
+  {
+    return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+  }
+
+  usb_device_audio10_set_cs_endpoint((ULONG) p_config_framework, config_framework_size);
+
+  if (p_audio_stream_interface_alt->endpoints_numbers > 1U)
+  {
+    p_audio_endpoint = &p_audio_stream_interface_alt->device_endpoint[1];
+
+    if (usb_device_audio10_set_data_endpoint((ULONG) p_config_framework, config_framework_size,
+                                             p_audio_endpoint, device_speed,
+                                             0x00U) != USBD_DESCRIPTOR_SUCCESS)
+    {
+      return USBD_DESCRIPTOR_CLASS_BUILDER_ERROR;
+    }
+  }
+#endif /* USBD_AUDIO_PLAY_ENABLED */
+
+  ((USBD_CONFIGURATION_DESC *)p_config_framework)->wTotalLength = *config_framework_size;
+  ((USBD_CONFIGURATION_DESC *)p_config_framework)->bNumInterfaces += interface_index;
+
+  return USBD_DESCRIPTOR_SUCCESS;
+}
+#endif /* USBD_AUDIO_VERSION */
 #endif /* USBD_AUDIO_CLASS_ACTIVATED */
 
 #if USBD_PRINTER_CLASS_ACTIVATED == 1U
@@ -2368,6 +2860,7 @@ USB_DEVICE_ENDPOINT_HANDLE audio_control_endpoints[] =
 };
 #endif /* USBD_AUDIO_EPINTERRUPT_SUPPORTED */
 
+#if USBD_AUDIO_RECORD_ENABLED == 1U
 USB_DEVICE_ENDPOINT_HANDLE audio_stream_in_endpoints[] =
 {
   {
@@ -2381,7 +2874,9 @@ USB_DEVICE_ENDPOINT_HANDLE audio_stream_in_endpoints[] =
 #endif /* USBD_HIGH_SPEED_SUPPORTED */
   }
 };
+#endif
 
+#if USBD_AUDIO_PLAY_ENABLED == 1U
 USB_DEVICE_ENDPOINT_HANDLE audio_stream_out_endpoints[] =
 {
   {
@@ -2407,7 +2902,9 @@ USB_DEVICE_ENDPOINT_HANDLE audio_stream_out_endpoints[] =
   }
 #endif /* USBD_AUDIO_EPFEEDBACK_SUPPORTED */
 };
+#endif /* USBD_AUDIO_PLAY_ENABLED */
 
+#if USBD_AUDIO_RECORD_ENABLED == 1U
 USB_DEVICE_INTERFACE_HANDLE audio_stream_in_alt_setting[] =
 {
   {
@@ -2423,7 +2920,9 @@ USB_DEVICE_INTERFACE_HANDLE audio_stream_in_alt_setting[] =
     0x00U,
   }
 };
+#endif
 
+#if USBD_AUDIO_PLAY_ENABLED == 1U
 USB_DEVICE_INTERFACE_HANDLE audio_stream_out_alt_setting[] =
 {
   {
@@ -2439,6 +2938,7 @@ USB_DEVICE_INTERFACE_HANDLE audio_stream_out_alt_setting[] =
     0x00U,
   }
 };
+#endif /* USBD_AUDIO_PLAY_ENABLED */
 
 USB_DEVICE_INTERFACE_HANDLE audio_interface[] =
 {
@@ -2458,6 +2958,7 @@ USB_DEVICE_INTERFACE_HANDLE audio_interface[] =
 #endif
     0x00U,
   },
+#if USBD_AUDIO_RECORD_ENABLED == 1U
   {
     USBD_AUDIO_STREAM_IN_ITF_NUMBERS,
     USBD_AUDIO_STREAM_IN_ITF_ATL_SETTING,
@@ -2471,6 +2972,8 @@ USB_DEVICE_INTERFACE_HANDLE audio_interface[] =
     0x00U,
     audio_stream_in_alt_setting,
   },
+#endif
+#if USBD_AUDIO_PLAY_ENABLED == 1U
   {
     USBD_AUDIO_STREAM_OUT_ITF_NUMBERS,
     USBD_AUDIO_STREAM_OUT_ITF_ATL_SETTING,
@@ -2484,6 +2987,7 @@ USB_DEVICE_INTERFACE_HANDLE audio_interface[] =
     0x00U,
     audio_stream_out_alt_setting,
   }
+#endif /* USBD_AUDIO_PLAY_ENABLED */
 };
 #endif /* USBD_AUDIO_CLASS_ACTIVATED */
 

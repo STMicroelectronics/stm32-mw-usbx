@@ -82,8 +82,25 @@ extern "C" {
 {{/if}}
 {{#if audio_class}}
 #define USBD_AUDIO_CLASS_ACTIVATED              1U
+{{#if (eq audio_core.usbd_audio_version '1.0')}}
+#define USBD_AUDIO_VERSION                      0x0100U
+{{else}}
+#define USBD_AUDIO_VERSION                      0x0200U
+{{/if}}
+{{#if audio_core.audio_recording}}
+#define USBD_AUDIO_RECORD_ENABLED               1U
+{{else}}
+#define USBD_AUDIO_RECORD_ENABLED               0U
+{{/if}}
+{{#if audio_core.audio_playback}}
+#define USBD_AUDIO_PLAY_ENABLED                 1U
+{{else}}
+#define USBD_AUDIO_PLAY_ENABLED                 0U
+{{/if}}
 {{else}}
 #define USBD_AUDIO_CLASS_ACTIVATED              0U
+#define USBD_AUDIO_RECORD_ENABLED               0U
+#define USBD_AUDIO_PLAY_ENABLED                 0U
 {{/if}}
 {{#if video_class}}
 #define USBD_VIDEO_CLASS_ACTIVATED              1U
@@ -114,7 +131,8 @@ extern "C" {
 #define USBD_PRODUCT_STRING                     "{{more.usbd_product_string}}"
 #define USBD_SERIAL_NUMBER_STRING               "{{more.usbd_serial_number}}"
 #define USBD_MAX_POWER                          {{more.usbd_max_power}}
-#define USBD_FRAMEWORK_MAX_LENGTH               {{more.usbd_framework_max_desc_sz}}U
+#define USBD_FRAMEWORK_FS_MAX_LENGTH            {{more.usbd_framework_max_desc_sz}}U
+#define USBD_FRAMEWORK_HS_MAX_LENGTH            {{more.usbd_framework_max_desc_sz}}U
 {{!-- END of device_descriptor_config --}}
 {{/with}}
 {{#if device_mouse}}
@@ -245,30 +263,56 @@ extern "C" {
 {{#if audio_class}}
 {{!-- START of audio_interface --}}
 {{#with audio_interface~}}
+/* Audio function topology, shared by the record and playback streams */
+#define USBD_AUDIO_CHANNEL_COUNT                {{../audio_core.more.usbd_audio_channel_count}}U
+{{#if (eq ../audio_core.more.usbd_audio_channel_count 1)}}
+/* Mono stream: front center channel */
+#define USBD_AUDIO_CHANNEL_MAP                  0x00000004UL
+{{else}}
+/* Spatial locations of the channels, starting from front left */
+#define USBD_AUDIO_CHANNEL_MAP                  ((1UL << USBD_AUDIO_CHANNEL_COUNT) - 1UL)
+{{/if}}
+#define USBD_AUDIO_RES_BIT                      {{../audio_core.more.usbd_audio_resolution_bits}}U
+/* Subslot (UAC 2.0) or subframe (UAC 1.0) size in bytes */
+#define USBD_AUDIO_RES_BYTE                     ((USBD_AUDIO_RES_BIT) / 8U)
+#define USBD_AUDIO_SAMPLING_FREQUENCY           {{../audio_core.more.usbd_audio_sampling_frequency}}U
+{{#if (and ../audio_core.audio_playback ../audio_core.more.audio_feedback_support)}}
+/* Isochronous asynchronous data endpoints: the playback rate is regulated
+   by the feedback endpoint */
+#define USBD_AUDIO_DATA_EP_TYPE                 0x05U
+{{else}}
+/* Isochronous data endpoints without synchronization */
+#define USBD_AUDIO_DATA_EP_TYPE                 0x01U
+{{/if}}
+{{#if ../audio_core.audio_recording}}
 /* Endpoint IN for AUDIO */
 #define USBD_AUDIO_EPIN_ADDR                    {{helper_usb_ep_in_addr usbd_audio_endpoint_in_addr}}
-#define USBD_AUDIO_EPIN_TYPE                    UX_ISOCHRONOUS_ENDPOINT
+#define USBD_AUDIO_EPIN_TYPE                    USBD_AUDIO_DATA_EP_TYPE
 #define USBD_AUDIO_EPIN_FS_MPS                  {{more.usbd_audio_endpoint_in_fs_mps}}
 #define USBD_AUDIO_EPIN_FS_BINTERVAL            {{more.usbd_audio_endpoint_in_fs_binterval}}
 #if USBD_HIGH_SPEED_SUPPORTED == 1U
 #define USBD_AUDIO_EPIN_HS_MPS                  {{more.usbd_audio_endpoint_in_hs_mps}}
 #define USBD_AUDIO_EPIN_HS_BINTERVAL            {{more.usbd_audio_endpoint_in_hs_binterval}}
 #endif /* USBD_HIGH_SPEED_SUPPORTED */
+{{/if}}
+{{#if ../audio_core.audio_playback}}
 /* Endpoint OUT for AUDIO */
 #define USBD_AUDIO_EPOUT_ADDR                   {{helper_usb_ep_out_addr usbd_audio_endpoint_out_addr}}
-#define USBD_AUDIO_EPOUT_TYPE                   UX_ISOCHRONOUS_ENDPOINT
+#define USBD_AUDIO_EPOUT_TYPE                   USBD_AUDIO_DATA_EP_TYPE
 #define USBD_AUDIO_EPOUT_FS_MPS                 {{more.usbd_audio_endpoint_out_fs_mps}}
 #define USBD_AUDIO_EPOUT_FS_BINTERVAL           {{more.usbd_audio_endpoint_out_fs_binterval}}
 #if USBD_HIGH_SPEED_SUPPORTED == 1U
 #define USBD_AUDIO_EPOUT_HS_MPS                 {{more.usbd_audio_endpoint_out_hs_mps}}
 #define USBD_AUDIO_EPOUT_HS_BINTERVAL           {{more.usbd_audio_endpoint_out_hs_binterval}}
 #endif /* USBD_HIGH_SPEED_SUPPORTED */
-{{#if ../audio_core.audio_feedback_support}}
+{{/if}}
+{{#if (and ../audio_core.audio_playback ../audio_core.more.audio_feedback_support)}}
 /* Endpoint Feedback supported for AUDIO */
 #define USBD_AUDIO_EPFEEDBACK_SUPPORTED
 /* Endpoint Feedback for AUDIO */
 #define USBD_AUDIO_EPFEEDBACK_ADDR              {{helper_usb_ep_in_addr usbd_audio_endpoint_feedback_addr}}
-#define USBD_AUDIO_EPFEEDBACK_TYPE              UX_ISOCHRONOUS_ENDPOINT
+/* Isochronous endpoint, feedback usage */
+#define USBD_AUDIO_EPFEEDBACK_TYPE              0x11U
 #define USBD_AUDIO_EPFEEDBACK_FS_MPS            {{more.usbd_audio_endpoint_feedback_fs_mps}}
 #define USBD_AUDIO_EPFEEDBACK_FS_BINTERVAL      {{more.usbd_audio_endpoint_feedback_fs_binterval}}
 #if USBD_HIGH_SPEED_SUPPORTED == 1U
@@ -347,6 +391,12 @@ extern "C" {
 {{/with}}
 {{/if}}
 {{#if printer_class}}
+/* Printer interface protocol reported in the USB descriptor. */
+{{#if (helper_usbx_has_parameter printer_core 'usbd_printer_interface_protocol')}}
+#define USBD_PRINTER_ITF_PROTOCOL               {{printer_core.usbd_printer_interface_protocol}}
+{{else}}
+/* #define USBD_PRINTER_ITF_PROTOCOL 2 */
+{{/if}}
 {{!-- START of printer_interface --}}
 {{#with printer_interface~}}
 /* Endpoint IN for PRINTER */

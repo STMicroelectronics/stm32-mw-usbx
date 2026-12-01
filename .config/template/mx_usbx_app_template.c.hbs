@@ -40,7 +40,12 @@
 /* Private define ------------------------------------------------------------*/
 /* Private macro -------------------------------------------------------------*/
 /* Private variables ---------------------------------------------------------*/
+{{#if (or
+    (helper_usbx_core_is_enabled @root.USBX_Core_Selected "Device")
+    (helper_usbx_core_is_enabled @root.USBX_Core_Selected "Host")
+)}}
 static __ALIGNED(4) UCHAR ux_system_memory_buffer[APP_DEFAULT_STACK_SIZE];
+{{/if}}
 /* Private function prototypes -----------------------------------------------*/
 
 /**
@@ -106,18 +111,10 @@ UINT app_usbx_deinit(VOID)
 VOID app_usbx_process(VOID)
 {
 {{#if (helper_usbx_core_is_enabled @root.USBX_Core_Selected 'Device')}}
-  if (app_usbx_device_process() != UX_SUCCESS)
-  {
-    return;
-  }
-
+  app_usbx_device_process();
 {{/if}}
 {{#if (helper_usbx_core_is_enabled @root.USBX_Core_Selected 'Host')}}
-  if (app_usbx_host_process() != UX_SUCCESS)
-  {
-    return;
-  }
-
+  app_usbx_host_process();
 {{/if}}
 }
 {{/if}}

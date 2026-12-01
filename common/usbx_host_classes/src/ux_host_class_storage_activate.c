@@ -65,6 +65,7 @@
 /*    _ux_utility_memory_allocate           Allocate memory block         */
 /*    _ux_utility_memory_free               Free memory block             */
 /*    _ux_host_semaphore_create             Create semaphore              */
+/*    _ux_host_semaphore_delete             Delete semaphore              */
 /*                                                                        */
 /*  CALLED BY                                                             */
 /*                                                                        */
@@ -77,6 +78,10 @@ UINT  _ux_host_class_storage_activate(UX_HOST_CLASS_COMMAND *command)
 UX_INTERFACE            *interface_ptr;
 UX_HOST_CLASS_STORAGE   *storage;
 UINT                    status;
+#if !defined(UX_HOST_STANDALONE)
+UINT                    cleanup_status;
+UX_HOST_CLASS_STORAGE_EXT   *class_ext;
+#endif
 
 
     /* The storage is always activated by the interface descriptor and not the
@@ -98,6 +103,15 @@ UINT                    status;
     /* Store the device container into the storage class instance.  */
     storage -> ux_host_class_storage_device =  interface_ptr -> ux_interface_configuration -> ux_configuration_device;
 
+#if !defined(UX_HOST_STANDALONE)
+
+    /* Initialize the instance before publishing it to the storage thread.  */
+    storage -> ux_host_class_storage_state =  UX_HOST_CLASS_INSTANCE_MOUNTING;
+    storage -> ux_host_class_storage_thread_scan_number =  0;
+    storage -> ux_host_class_storage_thread_active =  UX_FALSE;
+    storage -> ux_host_class_storage_thread_exit_waiting =  UX_FALSE;
+#endif
+
     /* Check class,sub class, protocol.  */
     status =  _ux_host_class_storage_device_support_check(storage);
     if (status != UX_SUCCESS)
@@ -115,8 +129,25 @@ UINT                    status;
         return(status);
     }
 
+    /* Serialize publication of this class instance with the storage thread.  */
+#if !defined(UX_HOST_STANDALONE)
+    class_ext =  (UX_HOST_CLASS_STORAGE_EXT *) storage -> ux_host_class_storage_class -> ux_host_class_ext;
+    status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+    if (status != UX_SUCCESS)
+    {
+        _ux_utility_memory_free(storage);
+        return(status);
+    }
+#endif
+
     /* Create this class instance.  */
     _ux_host_stack_class_instance_create(command -> ux_host_class_command_class_ptr, (VOID *) storage);
+
+#if !defined(UX_HOST_STANDALONE)
+
+    /* Allow the storage thread to examine the class instance list.  */
+    _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
+#endif
 
     /* This instance of the device must also be stored in the interface container.  */
     interface_ptr -> ux_interface_class_instance =  (VOID *) storage;
@@ -144,14 +175,35 @@ UINT                    status;
             status = UX_SEMAPHORE_ERROR;
     }
 
+    /* Create the semaphore that acknowledges storage thread instance release.  */
+    if (status == UX_SUCCESS)
+    {
+        status = _ux_host_semaphore_create(&storage -> ux_host_class_storage_thread_exit_semaphore,
+                                           "ux_host_class_storage_thread_exit_semaphore", 0);
+        if (status != UX_SUCCESS)
+            status = UX_SEMAPHORE_ERROR;
+    }
+
     /* Error case, free resources.  */
     if (status != UX_SUCCESS)
     {
 
-        /* Last one, semaphore not created or created error, no need to free.  */
+        /* Remove the instance before releasing its synchronization resources.  */
+        cleanup_status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+        if (cleanup_status != UX_SUCCESS)
+            return(cleanup_status);
 
-        /* Error, destroy the class and return an error.  */
+        /* Error, destroy the class instance.  */
         _ux_host_stack_class_instance_destroy(storage -> ux_host_class_storage_class, (VOID *) storage);
+
+        /* Allow the storage thread to examine the class instance list.  */
+        _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
+
+        /* Release semaphores that were created before the error.  */
+        if (_ux_utility_semaphore_created(&storage -> ux_host_class_storage_thread_exit_semaphore) != 0)
+            _ux_host_semaphore_delete(&storage -> ux_host_class_storage_thread_exit_semaphore);
+        if (_ux_utility_semaphore_created(&storage -> ux_host_class_storage_semaphore) != 0)
+            _ux_host_semaphore_delete(&storage -> ux_host_class_storage_semaphore);
 
         /* This instance of the device must also be removed in the interface container.  */
         interface_ptr -> ux_interface_class_instance =  (VOID *) UX_NULL;
@@ -162,16 +214,20 @@ UINT                    status;
         return(status);
     }
 
-    /* Mark the storage as mounting now.  */
-    storage -> ux_host_class_storage_state =  UX_HOST_CLASS_INSTANCE_MOUNTING;
-
     /* Initialize the USB storage device.  We do not check the status at this stage. We let the instance of this
        class live even if there was a failure. Because the storage class has many media instance, we will let the
        disconnection signal clean the instance at a later stage.  */
     _ux_host_class_storage_device_initialize(storage);
 
-    /* Mark the storage as live now.  */
+    /* Publish the fully initialized storage instance to the storage thread.  */
+    status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+    if (status != UX_SUCCESS)
+        return(status);
+
     storage -> ux_host_class_storage_state =  UX_HOST_CLASS_INSTANCE_LIVE;
+
+    /* Allow the storage thread to examine the class instance list.  */
+    _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
 
 #endif
 
@@ -193,4 +249,3 @@ UINT                    status;
     /* Return completion status. Force it to success. */
     return(UX_SUCCESS);
 }
-

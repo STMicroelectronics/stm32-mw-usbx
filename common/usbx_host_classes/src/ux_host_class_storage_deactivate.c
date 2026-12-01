@@ -61,6 +61,7 @@
 /*    _ux_host_stack_class_instance_destroy Destroy class instance        */
 /*    _ux_utility_memory_free               Free memory block             */
 /*    _ux_host_semaphore_get                Get protection semaphore      */
+/*    _ux_host_semaphore_put                Put protection semaphore      */
 /*    _ux_host_semaphore_delete             Delete protection semaphore   */
 /*    _ux_utility_thread_schedule_other     Schedule other threads        */
 /*                                                                        */
@@ -72,11 +73,15 @@
 UINT  _ux_host_class_storage_deactivate(UX_HOST_CLASS_COMMAND *command)
 {
 
-UINT                            status;
 UX_HOST_CLASS_STORAGE           *storage;
 UX_HOST_CLASS_STORAGE_MEDIA     *storage_media;
 UX_HOST_CLASS                   *class_inst;
 UINT                            inst_index;
+#if !defined(UX_HOST_STANDALONE)
+UINT                            status;
+UX_HOST_CLASS_STORAGE_EXT       *class_ext;
+UINT                            storage_thread_active;
+#endif
 #if !defined(UX_HOST_CLASS_STORAGE_NO_FILEX)
 UX_MEDIA                        *media;
 VOID                            *memory;
@@ -89,11 +94,36 @@ VOID                            *memory;
     /* We need the class container.  */
     class_inst =  storage -> ux_host_class_storage_class;
 
-    /* Point the media structure to the first media in the container.  */
-    storage_media =  (UX_HOST_CLASS_STORAGE_MEDIA *) class_inst -> ux_host_class_media;
+    /* Prevent the storage thread from claiming this instance.  */
+#if !defined(UX_HOST_STANDALONE)
+    class_ext =  (UX_HOST_CLASS_STORAGE_EXT *) class_inst -> ux_host_class_ext;
+    status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+    if (status != UX_SUCCESS)
+        return(status);
+
+    /* A concurrent deactivation has already taken ownership of this instance.  */
+    if (storage -> ux_host_class_storage_state == UX_HOST_CLASS_INSTANCE_SHUTDOWN)
+    {
+        _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
+        return(UX_SUCCESS);
+    }
 
     /* The storage device is being shut down.  */
     storage -> ux_host_class_storage_state =  UX_HOST_CLASS_INSTANCE_SHUTDOWN;
+    storage_thread_active =  storage -> ux_host_class_storage_thread_active;
+    if (storage_thread_active != UX_FALSE)
+        storage -> ux_host_class_storage_thread_exit_waiting =  UX_TRUE;
+
+    /* Allow the storage thread to complete an existing instance claim.  */
+    _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
+#else
+
+    /* The storage device is being shut down.  */
+    storage -> ux_host_class_storage_state =  UX_HOST_CLASS_INSTANCE_SHUTDOWN;
+#endif
+
+    /* Point the media structure to the first media in the container.  */
+    storage_media =  (UX_HOST_CLASS_STORAGE_MEDIA *) class_inst -> ux_host_class_media;
 
     /* We come to this point when the device has been extracted. So there may have been a transaction
        being scheduled. We make sure the transaction has been completed by the controller driver.
@@ -126,6 +156,23 @@ VOID                            *memory;
             if (storage -> ux_host_class_storage_interrupt_endpoint -> ux_endpoint_transfer_request.ux_transfer_request_data_pointer != UX_NULL)
                 _ux_utility_memory_free(storage -> ux_host_class_storage_interrupt_endpoint -> ux_endpoint_transfer_request.ux_transfer_request_data_pointer);
         }
+    }
+#endif
+
+#if !defined(UX_HOST_STANDALONE)
+
+    /* Wait until the storage thread has released its reference to this instance.  */
+    if (storage_thread_active != UX_FALSE)
+    {
+        status =  _ux_host_semaphore_get(&storage -> ux_host_class_storage_thread_exit_semaphore, UX_WAIT_FOREVER);
+        if (status != UX_SUCCESS)
+            return(status);
+
+        /* Ensure the thread has completed its final storage access before the remove.  */
+        status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+        if (status != UX_SUCCESS)
+            return(status);
+        _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
     }
 #endif
 
@@ -191,15 +238,33 @@ VOID                            *memory;
         storage_media++;
     }
 
+#if !defined(UX_HOST_STANDALONE)
     /* Protect thread reentry to this instance.  */
     status = _ux_host_semaphore_get(&storage -> ux_host_class_storage_semaphore, UX_WAIT_FOREVER);
-    UX_PARAMETER_NOT_USED(status);
+    if (status != UX_SUCCESS)
+        return(status);
+
+    /* Remove the instance from the storage thread list.  */
+    status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+    if (status != UX_SUCCESS)
+    {
+        _ux_host_semaphore_put(&storage -> ux_host_class_storage_semaphore);
+        return(status);
+    }
+#endif
 
     /* Destroy the instance.  */
     _ux_host_stack_class_instance_destroy(storage -> ux_host_class_storage_class, (VOID *) storage);
 
+#if !defined(UX_HOST_STANDALONE)
+
+    /* Allow the storage thread to examine the class instance list.  */
+    _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
+
     /* Destroy the protection semaphore.  */
     _ux_host_semaphore_delete(&storage -> ux_host_class_storage_semaphore);
+    _ux_host_semaphore_delete(&storage -> ux_host_class_storage_thread_exit_semaphore);
+#endif
 
     /* Before we free the device resources, we need to inform the application
         that the device is removed.  */
@@ -222,4 +287,3 @@ VOID                            *memory;
     /* Return successful completion.  */
     return(UX_SUCCESS);
 }
-

@@ -32,8 +32,33 @@
 /* Private macro -------------------------------------------------------------*/
 /* Private variables ---------------------------------------------------------*/
 UX_DEVICE_CLASS_AUDIO                  *audio;
+{{#if core.basic.device_class.audio_core.audio_playback}}
 UX_DEVICE_CLASS_AUDIO_STREAM           *stream_read;
+{{/if}}
+{{#if core.basic.device_class.audio_core.audio_recording}}
 UX_DEVICE_CLASS_AUDIO_STREAM           *stream_write;
+{{/if}}
+{{#if (eq core.basic.device_class.audio_core.usbd_audio_version '1.0')}}
+/* Current mute, volume and sampling frequency values negotiated with the host.
+   Use USBD_AUDIO_PLAY_CONTROL_INDEX and USBD_AUDIO_RECORD_CONTROL_INDEX to
+   access the entry of a given audio function.  */
+static UX_DEVICE_CLASS_AUDIO10_CONTROL        audio_control[USBD_AUDIO_CONTROL_NUMBER];
+
+/* UAC 1.0 type I format sampling frequency types, the single discrete
+   frequency declared by the audio streaming descriptors.  */
+static UCHAR audio_sampling_frequency_types[] =
+{
+  0x01U,
+  (UCHAR)((USBD_AUDIO_SAMPLING_FREQUENCY)       & 0xFFU),
+  (UCHAR)((USBD_AUDIO_SAMPLING_FREQUENCY >>  8) & 0xFFU),
+  (UCHAR)((USBD_AUDIO_SAMPLING_FREQUENCY >> 16) & 0xFFU)
+};
+{{else}}
+/* Current mute, volume and sampling frequency values negotiated with the host.
+   Use USBD_AUDIO_PLAY_CONTROL_INDEX and USBD_AUDIO_RECORD_CONTROL_INDEX to
+   access the entry of a given audio function.  */
+static UX_DEVICE_CLASS_AUDIO20_CONTROL        audio_control[USBD_AUDIO_CONTROL_NUMBER];
+{{/if}}
 /* Private functions prototype -----------------------------------------------*/
 
 /**
@@ -47,9 +72,18 @@ VOID usbd_audio_activate(VOID *audio_instance)
   /* Save the Audio instance.  */
   audio = (UX_DEVICE_CLASS_AUDIO *)audio_instance;
 
-  /* Get the streams instances.  */
-  ux_device_class_audio_stream_get(audio, 0, &stream_read);
-  ux_device_class_audio_stream_get(audio, 0, &stream_write);
+  /* Reset the audio control values to their default configuration.  */
+  usbd_audio_set_control_values();
+{{#if core.basic.device_class.audio_core.audio_playback}}
+
+  /* Get the playback stream instance.  */
+  ux_device_class_audio_stream_get(audio, USBD_AUDIO_PLAY_STREAM_INDEX, &stream_read);
+{{/if}}
+{{#if core.basic.device_class.audio_core.audio_recording}}
+
+  /* Get the recording stream instance.  */
+  ux_device_class_audio_stream_get(audio, USBD_AUDIO_RECORD_STREAM_INDEX, &stream_write);
+{{/if}}
 
   return;
 }
@@ -62,12 +96,87 @@ VOID usbd_audio_activate(VOID *audio_instance)
   */
 VOID usbd_audio_deactivate(VOID *audio_instance)
 {
+  UX_PARAMETER_NOT_USED(audio_instance);
+
   /* Reset the Audio instance.  */
   audio = UX_NULL;
+{{#if core.basic.device_class.audio_core.audio_playback}}
 
-  /* Reset the Audio streams.  */
+  /* Reset the playback stream.  */
   stream_read = UX_NULL;
+{{/if}}
+{{#if core.basic.device_class.audio_core.audio_recording}}
+
+  /* Reset the recording stream.  */
   stream_write = UX_NULL;
+{{/if}}
+
+  return;
+}
+
+/**
+  * @brief  usbd_audio_set_control_values
+  *         This function resets the audio control values exposed to the host.
+  * @param  none
+  * @retval none
+  */
+VOID usbd_audio_set_control_values(VOID)
+{
+{{#if (eq core.basic.device_class.audio_core.usbd_audio_version '1.0')}}
+{{#if core.basic.device_class.audio_core.audio_recording}}
+  /* Initialize the recording audio function control values.  */
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio10_control_ep_addr        = USBD_AUDIO_EPIN_ADDR;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio10_control_sam_freq_types = audio_sampling_frequency_types;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio10_control_sam_freq       = USBD_AUDIO_SAMPLING_FREQUENCY;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio10_control_fu_id          = USBD_AUDIO_CAPTURE_FEATURE_UNIT_ID;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio10_control_mute[0]        = USBD_AUDIO_RECORD_MUTE_DEFAULT;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio10_control_volume_min[0]  = USBD_AUDIO_RECORD_VOLUME_MIN;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio10_control_volume_max[0]  = USBD_AUDIO_RECORD_VOLUME_MAX;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio10_control_volume_res[0]  = USBD_AUDIO_RECORD_VOLUME_RES;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio10_control_volume[0]      = USBD_AUDIO_RECORD_VOLUME_DEFAULT;
+{{/if}}
+{{#if core.basic.device_class.audio_core.audio_playback}}
+{{#if core.basic.device_class.audio_core.audio_recording}}
+
+{{/if}}
+  /* Initialize the playback audio function control values.  */
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio10_control_ep_addr        = USBD_AUDIO_EPOUT_ADDR;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio10_control_sam_freq_types = audio_sampling_frequency_types;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio10_control_sam_freq       = USBD_AUDIO_SAMPLING_FREQUENCY;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio10_control_fu_id          = USBD_AUDIO_PLAY_FEATURE_UNIT_ID;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio10_control_mute[0]        = USBD_AUDIO_PLAY_MUTE_DEFAULT;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio10_control_volume_min[0]  = USBD_AUDIO_PLAY_VOLUME_MIN;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio10_control_volume_max[0]  = USBD_AUDIO_PLAY_VOLUME_MAX;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio10_control_volume_res[0]  = USBD_AUDIO_PLAY_VOLUME_RES;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio10_control_volume[0]      = USBD_AUDIO_PLAY_VOLUME_DEFAULT;
+{{/if}}
+{{else}}
+{{#if core.basic.device_class.audio_core.audio_recording}}
+  /* Initialize the recording audio function control values.  */
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio20_control_cs_id              = USBD_AUDIO_CLOCK_SOURCE_ID;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio20_control_sampling_frequency = USBD_AUDIO_SAMPLING_FREQUENCY;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio20_control_fu_id              = USBD_AUDIO_CAPTURE_FEATURE_UNIT_ID;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio20_control_mute[0]            = USBD_AUDIO_RECORD_MUTE_DEFAULT;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio20_control_volume_min[0]      = USBD_AUDIO_RECORD_VOLUME_MIN;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio20_control_volume_max[0]      = USBD_AUDIO_RECORD_VOLUME_MAX;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio20_control_volume_res[0]      = USBD_AUDIO_RECORD_VOLUME_RES;
+  audio_control[USBD_AUDIO_RECORD_CONTROL_INDEX].ux_device_class_audio20_control_volume[0]          = USBD_AUDIO_RECORD_VOLUME_DEFAULT;
+{{/if}}
+{{#if core.basic.device_class.audio_core.audio_playback}}
+{{#if core.basic.device_class.audio_core.audio_recording}}
+
+{{/if}}
+  /* Initialize the playback audio function control values.  */
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio20_control_cs_id              = {{#if core.basic.device_class.audio_core.audio_recording}}USBD_AUDIO_UNUSED_CLOCK_SOURCE_ID{{else}}USBD_AUDIO_CLOCK_SOURCE_ID{{/if}};
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio20_control_sampling_frequency = USBD_AUDIO_SAMPLING_FREQUENCY;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio20_control_fu_id              = USBD_AUDIO_PLAY_FEATURE_UNIT_ID;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio20_control_mute[0]            = USBD_AUDIO_PLAY_MUTE_DEFAULT;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio20_control_volume_min[0]      = USBD_AUDIO_PLAY_VOLUME_MIN;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio20_control_volume_max[0]      = USBD_AUDIO_PLAY_VOLUME_MAX;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio20_control_volume_res[0]      = USBD_AUDIO_PLAY_VOLUME_RES;
+  audio_control[USBD_AUDIO_PLAY_CONTROL_INDEX].ux_device_class_audio20_control_volume[0]          = USBD_AUDIO_PLAY_VOLUME_DEFAULT;
+{{/if}}
+{{/if}}
 
   return;
 }
@@ -82,7 +191,77 @@ VOID usbd_audio_deactivate(VOID *audio_instance)
 UINT usbd_audio_control_process(UX_DEVICE_CLASS_AUDIO *audio_instance,
                                UX_SLAVE_TRANSFER *transfer)
 {
-  UINT status  = UX_SUCCESS;
+  UINT status = UX_SUCCESS;
+{{#if (eq core.basic.device_class.audio_core.usbd_audio_version '1.0')}}
+  UX_DEVICE_CLASS_AUDIO10_CONTROL_GROUP   audio_control_group;
+
+  audio_control_group.ux_device_class_audio10_control_group_controls_nb = USBD_AUDIO_CONTROL_NUMBER;
+  audio_control_group.ux_device_class_audio10_control_group_controls    = audio_control;
+
+  /* Let USBX serve the endpoint sampling frequency and feature unit requests
+     from the control values declared in audio_control_group.  */
+  status = ux_device_class_audio10_control_process(audio_instance, transfer, &audio_control_group);
+
+  if (status == UX_SUCCESS)
+  {
+    /* On a successful SET request, ux_device_class_audio10_control_changed
+       of the addressed entry reports what the host has modified:
+       UX_DEVICE_CLASS_AUDIO10_CONTROL_MUTE_CHANGED,
+       UX_DEVICE_CLASS_AUDIO10_CONTROL_VOLUME_CHANGED or
+       UX_DEVICE_CLASS_AUDIO10_CONTROL_FREQUENCY_CHANGED.
+       Apply the new values to the audio peripheral here.  */
+  }
+{{else}}
+  UX_DEVICE_CLASS_AUDIO20_CONTROL_GROUP   audio_control_group;
+
+  audio_control_group.ux_device_class_audio20_control_group_controls_nb = USBD_AUDIO_CONTROL_NUMBER;
+  audio_control_group.ux_device_class_audio20_control_group_controls    = audio_control;
+
+  /* Let USBX serve the clock source and feature unit requests from the
+     control values declared in audio_control_group.  */
+  status = ux_device_class_audio20_control_process(audio_instance, transfer, &audio_control_group);
+
+  if (status == UX_SUCCESS)
+  {
+    /* On a successful SET request, ux_device_class_audio20_control_changed
+       of the addressed entry reports what the host has modified:
+       UX_DEVICE_CLASS_AUDIO20_CONTROL_MUTE_CHANGED,
+       UX_DEVICE_CLASS_AUDIO20_CONTROL_VOLUME_CHANGED or
+       UX_DEVICE_CLASS_AUDIO20_CONTROL_FREQUENCY_CHANGED.
+       Apply the new values to the audio peripheral here.  */
+  }
+{{/if}}
+
   return status;
 }
+{{#if core.basic.device_class.audio_core.more.audio_interrupt_support}}
+
+#ifdef UX_DEVICE_CLASS_AUDIO_INTERRUPT_SUPPORT
+/**
+  * @brief  usbd_audio_interrupt_status_size
+  *         This function is invoked to set interrupt status size.
+  * @param  none
+  * @retval interrupt status size
+  */
+ULONG usbd_audio_interrupt_status_size(VOID)
+{
+  ULONG interrupt_status_size = USBD_AUDIO_INTERRUPT_STATUS_SIZE;
+
+  return interrupt_status_size;
+}
+
+/**
+  * @brief  usbd_audio_interrupt_status_queue_size
+  *         This function is invoked to set interrupt status queue size.
+  * @param  none
+  * @retval interrupt status queue size
+  */
+ULONG usbd_audio_interrupt_status_queue_size(VOID)
+{
+  ULONG interrupt_queue_size = USBD_AUDIO_INTERRUPT_STATUS_QUEUE_SIZE;
+
+  return interrupt_queue_size;
+}
+#endif /* UX_DEVICE_CLASS_AUDIO_INTERRUPT_SUPPORT */
+{{/if}}
 {{/with}}

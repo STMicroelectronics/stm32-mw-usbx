@@ -85,10 +85,13 @@ VOID  _ux_host_class_storage_thread_entry(ULONG class_address)
 
 UX_HOST_CLASS                   *class_inst;
 UX_HOST_CLASS_STORAGE           *storage;
+UX_HOST_CLASS_STORAGE_EXT       *class_ext;
 UINT                            status;
 ULONG                           lun_index;
 UX_HOST_CLASS_STORAGE_MEDIA     *storage_media;
 UINT                            media_index;
+ULONG                           storage_thread_scan_number;
+UINT                            storage_live;
 #if !defined(UX_HOST_CLASS_STORAGE_NO_FILEX)
 UX_MEDIA                        *media;
 UCHAR                           *memory;
@@ -98,6 +101,10 @@ UCHAR                           *memory;
     /* Setup pointer to class.  */
     UX_THREAD_EXTENSION_PTR_GET(class_inst, UX_HOST_CLASS, class_address)
 
+    /* Get the storage class extension used to synchronize instance lifetimes.  */
+    class_ext =  (UX_HOST_CLASS_STORAGE_EXT *) class_inst -> ux_host_class_ext;
+    storage_thread_scan_number =  0;
+
     /* This thread goes on forever once started.  */
     while(1)
     {
@@ -105,22 +112,78 @@ UCHAR                           *memory;
         /* We need to wake every 2 seconds or so.  */
         _ux_utility_delay_ms(UX_HOST_CLASS_STORAGE_THREAD_SLEEP_TIME);
 
-        /* We need to parse all the storage instances and check for a removable
-           media flag.  */
-        storage =  (UX_HOST_CLASS_STORAGE *) class_inst -> ux_host_class_first_instance;
-
-        while (storage != UX_NULL)
+        /* Start a new pass through the storage instances.  */
+        storage_thread_scan_number++;
+        if (storage_thread_scan_number == 0)
         {
 
-            /* Check if the instance is live and the device is removable.  */
-            if (storage -> ux_host_class_storage_state == UX_HOST_CLASS_INSTANCE_LIVE)
+            /* Restart the scan numbering before it wraps.  */
+            status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+            if (status != UX_SUCCESS)
+                return;
+
+            storage_thread_scan_number =  1;
+            storage =  (UX_HOST_CLASS_STORAGE *) class_inst -> ux_host_class_first_instance;
+            while (storage != UX_NULL)
+            {
+                storage -> ux_host_class_storage_thread_scan_number =  0;
+                storage =  storage -> ux_host_class_storage_next_instance;
+            }
+
+            _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
+        }
+
+        /* Claim and process each live instance without retaining an unprotected list pointer.  */
+        while (1)
+        {
+
+            /* The class protection semaphore serializes list traversal and instance claims.  */
+            status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+            if (status != UX_SUCCESS)
+                return;
+
+            storage =  (UX_HOST_CLASS_STORAGE *) class_inst -> ux_host_class_first_instance;
+            while (storage != UX_NULL)
             {
 
-                /* We need to ensure nobody is accessing this storage instance. We use
-                   the storage class instance semaphore to protect.  */
-                status =  _ux_host_semaphore_get(&storage -> ux_host_class_storage_semaphore, UX_WAIT_FOREVER);
-                if (status != UX_SUCCESS)
+                if ((storage -> ux_host_class_storage_state == UX_HOST_CLASS_INSTANCE_LIVE) &&
+                    (storage -> ux_host_class_storage_thread_scan_number != storage_thread_scan_number))
+                {
+                    storage -> ux_host_class_storage_thread_scan_number =  storage_thread_scan_number;
+                    storage -> ux_host_class_storage_thread_active =  UX_TRUE;
                     break;
+                }
+
+                storage =  storage -> ux_host_class_storage_next_instance;
+            }
+
+            _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
+
+            /* All live instances were processed during this pass.  */
+            if (storage == UX_NULL)
+                break;
+
+            /* Keep the claimed instance valid while acquiring its protection semaphore.  */
+            storage_live =  UX_FALSE;
+            status =  _ux_host_semaphore_get(&storage -> ux_host_class_storage_semaphore, UX_WAIT_FOREVER);
+            if (status == UX_SUCCESS)
+            {
+                status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+                if (status == UX_SUCCESS)
+                {
+                    if (storage -> ux_host_class_storage_state == UX_HOST_CLASS_INSTANCE_LIVE)
+                        storage_live =  UX_TRUE;
+
+                    _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
+                }
+
+                /* The instance was shut down while this thread waited for it.  */
+                if (storage_live == UX_FALSE)
+                    _ux_host_semaphore_put(&storage -> ux_host_class_storage_semaphore);
+            }
+
+            if (storage_live == UX_TRUE)
+            {
 
                 /* Each LUN must be parsed and mounted.  */
                 for (lun_index = 0; lun_index <= storage -> ux_host_class_storage_max_lun; lun_index++)
@@ -388,8 +451,19 @@ UCHAR                           *memory;
                 _ux_host_semaphore_put(&storage -> ux_host_class_storage_semaphore);
             }
 
-            /* Move to the next entry in the storage instances link.  */
-            storage =  storage -> ux_host_class_storage_next_instance;
+            /* Release the instance claim after its last possible storage access.  */
+            status =  _ux_host_semaphore_get(&class_ext -> ux_host_class_storage_thread_protection_semaphore, UX_WAIT_FOREVER);
+            if (status != UX_SUCCESS)
+                return;
+
+            storage -> ux_host_class_storage_thread_active =  UX_FALSE;
+            if (storage -> ux_host_class_storage_thread_exit_waiting != UX_FALSE)
+            {
+                storage -> ux_host_class_storage_thread_exit_waiting =  UX_FALSE;
+                _ux_host_semaphore_put(&storage -> ux_host_class_storage_thread_exit_semaphore);
+            }
+
+            _ux_host_semaphore_put(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
         }
     }
 }

@@ -64,6 +64,8 @@ UX_COMPILE_TIME_ASSERT(!UX_OVERFLOW_CHECK_MULC_ULONG(sizeof(UX_HOST_CLASS_STORAG
 /*    _ux_host_class_storage_deactivate     Deactivate storage class      */
 /*    _ux_utility_memory_allocate           Allocate memory block         */
 /*    _ux_utility_memory_free               Free memory block             */
+/*    _ux_host_semaphore_create             Create protection semaphore   */
+/*    _ux_host_semaphore_delete             Delete protection semaphore   */
 /*    _ux_utility_thread_create             Create storage class thread   */
 /*    _ux_utility_thread_delete             Delete storage class thread   */
 /*                                                                        */
@@ -121,6 +123,16 @@ UX_HOST_CLASS_STORAGE_EXT   *class_ext;
             if (class_ext == UX_NULL)
                 return(UX_MEMORY_INSUFFICIENT);
 
+            /* Create the protection semaphore used to serialize storage instance lifetimes.  */
+            status = _ux_host_semaphore_create(&class_ext -> ux_host_class_storage_thread_protection_semaphore,
+                                                "ux_host_storage_thread_protection_semaphore", 1);
+            if (status != UX_SUCCESS)
+            {
+                _ux_utility_memory_free(class_ext);
+                class_inst -> ux_host_class_ext = UX_NULL;
+                return(UX_SEMAPHORE_ERROR);
+            }
+
             /* Create the storage class thread.  */
             status =  _ux_host_thread_create(&class_ext -> ux_host_class_thread,
                                     "ux_host_storage_thread",
@@ -135,6 +147,7 @@ UX_HOST_CLASS_STORAGE_EXT   *class_ext;
             /* Check the completion status.  */
             if (status != UX_SUCCESS)
             {
+                _ux_host_semaphore_delete(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
                 _ux_utility_memory_free(class_ext);
                 class_inst -> ux_host_class_ext = UX_NULL;
                 return(UX_THREAD_ERROR);
@@ -199,13 +212,6 @@ UX_HOST_CLASS_STORAGE_EXT   *class_ext;
         /* Get class.  */
         class_inst = command -> ux_host_class_command_class_ptr;
 
-        /* Free allocated media structures.  */
-        if (class_inst -> ux_host_class_media)
-        {
-            _ux_utility_memory_free(class_inst -> ux_host_class_media);
-            class_inst -> ux_host_class_media = UX_NULL;
-        }
-
 #if !defined(UX_HOST_STANDALONE)
 
         /* Free class extension resources.  */
@@ -218,6 +224,9 @@ UX_HOST_CLASS_STORAGE_EXT   *class_ext;
             /* Delete storage thread.  */
             _ux_host_thread_delete(&class_ext -> ux_host_class_thread);
 
+            /* Delete the storage thread protection semaphore.  */
+            _ux_host_semaphore_delete(&class_ext -> ux_host_class_storage_thread_protection_semaphore);
+
             /* Free class extension memory.  */
             _ux_utility_memory_free(class_ext);
 
@@ -225,6 +234,13 @@ UX_HOST_CLASS_STORAGE_EXT   *class_ext;
             class_inst -> ux_host_class_ext = UX_NULL;
         }
 #endif
+
+        /* Free allocated media structures.  */
+        if (class_inst -> ux_host_class_media)
+        {
+            _ux_utility_memory_free(class_inst -> ux_host_class_media);
+            class_inst -> ux_host_class_media = UX_NULL;
+        }
 
         /* Return success.  */
         return(UX_SUCCESS);
@@ -241,4 +257,3 @@ UX_HOST_CLASS_STORAGE_EXT   *class_ext;
         return(UX_FUNCTION_NOT_SUPPORTED);
     }
 }
-

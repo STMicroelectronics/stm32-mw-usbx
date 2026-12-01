@@ -36,17 +36,155 @@ extern "C" {
 /* Includes ------------------------------------------------------------------*/
 #include "ux_api.h"
 #include "ux_device_class_audio.h"
+{{#if (eq core.basic.device_class.audio_core.usbd_audio_version '1.0')}}
+#include "ux_device_class_audio10.h"
+{{else}}
+#include "ux_device_class_audio20.h"
+{{/if}}
+#include "ux_stm32_device_descriptors.h"
+{{#with core.basic.device_class.audio_core~}}
+{{#if audio_playback}}
+#include "mx_usbx_device_audio_play.h"
+{{/if}}
+{{#if audio_recording}}
+#include "mx_usbx_device_audio_record.h"
+{{/if}}
+{{/with}}
 /* Exported types ------------------------------------------------------------*/
 /* Exported constants --------------------------------------------------------*/
+{{#with core.basic.device_class.audio_core~}}
+{{#if (and audio_playback audio_recording)}}
 #ifndef USBD_AUDIO_STREAM_NUMBER
-#define USBD_AUDIO_STREAM_NUMBER  2
+#define USBD_AUDIO_STREAM_NUMBER        2
 #endif
+
+/* Streams order follows the audio streaming interfaces order in the descriptor */
+#ifndef USBD_AUDIO_RECORD_STREAM_INDEX
+#define USBD_AUDIO_RECORD_STREAM_INDEX  0
+#endif
+
+#ifndef USBD_AUDIO_PLAY_STREAM_INDEX
+#define USBD_AUDIO_PLAY_STREAM_INDEX    1
+#endif
+{{else}}
+#ifndef USBD_AUDIO_STREAM_NUMBER
+#define USBD_AUDIO_STREAM_NUMBER        1
+#endif
+{{#if audio_playback}}
+
+#ifndef USBD_AUDIO_PLAY_STREAM_INDEX
+#define USBD_AUDIO_PLAY_STREAM_INDEX    0
+#endif
+{{/if}}
+{{#if audio_recording}}
+
+#ifndef USBD_AUDIO_RECORD_STREAM_INDEX
+#define USBD_AUDIO_RECORD_STREAM_INDEX  0
+#endif
+{{/if}}
+{{/if}}
+{{/with}}
+{{#with core.basic.device_class.audio_core}}
+
+/* Audio control entities handled by usbd_audio_control_process().
+   Controls order follows the audio function units order in the descriptor.  */
+{{#if (and audio_playback audio_recording)}}
+#ifndef USBD_AUDIO_CONTROL_NUMBER
+#define USBD_AUDIO_CONTROL_NUMBER         2
+#endif
+
+#ifndef USBD_AUDIO_RECORD_CONTROL_INDEX
+#define USBD_AUDIO_RECORD_CONTROL_INDEX   0
+#endif
+
+#ifndef USBD_AUDIO_PLAY_CONTROL_INDEX
+#define USBD_AUDIO_PLAY_CONTROL_INDEX     1
+#endif
+{{#unless (eq usbd_audio_version '1.0')}}
+
+/* The audio descriptors declare a single clock source shared by both audio
+   functions, so only the first control entry serves the sampling frequency
+   requests. Entity identifier 0 is reserved and never addressed by the host.  */
+#ifndef USBD_AUDIO_UNUSED_CLOCK_SOURCE_ID
+#define USBD_AUDIO_UNUSED_CLOCK_SOURCE_ID 0U
+#endif
+{{/unless}}
+{{else}}
+#ifndef USBD_AUDIO_CONTROL_NUMBER
+#define USBD_AUDIO_CONTROL_NUMBER         1
+#endif
+{{#if audio_playback}}
+
+#ifndef USBD_AUDIO_PLAY_CONTROL_INDEX
+#define USBD_AUDIO_PLAY_CONTROL_INDEX     0
+#endif
+{{/if}}
+{{#if audio_recording}}
+
+#ifndef USBD_AUDIO_RECORD_CONTROL_INDEX
+#define USBD_AUDIO_RECORD_CONTROL_INDEX   0
+#endif
+{{/if}}
+{{/if}}
+{{#if audio_playback}}
+
+/* Playback feature unit settings. The USB audio volume is in 1/256 dB.  */
+#ifndef USBD_AUDIO_PLAY_MUTE_DEFAULT
+#define USBD_AUDIO_PLAY_MUTE_DEFAULT      0U
+#endif
+
+#define USBD_AUDIO_PLAY_VOLUME_MIN        ((SHORT)(({{more.usbd_audio_play_volume_min}}) * 256))
+#define USBD_AUDIO_PLAY_VOLUME_MAX        ((SHORT)(({{more.usbd_audio_play_volume_max}}) * 256))
+#define USBD_AUDIO_PLAY_VOLUME_RES        ((USHORT)(({{more.usbd_audio_play_volume_res}}) * 256))
+#define USBD_AUDIO_PLAY_VOLUME_DEFAULT    ((SHORT)(({{more.usbd_audio_play_volume_default}}) * 256))
+{{/if}}
+{{#if audio_recording}}
+
+/* Recording feature unit settings. The USB audio volume is in 1/256 dB.  */
+#ifndef USBD_AUDIO_RECORD_MUTE_DEFAULT
+#define USBD_AUDIO_RECORD_MUTE_DEFAULT    0U
+#endif
+
+#define USBD_AUDIO_RECORD_VOLUME_MIN      ((SHORT)(({{more.usbd_audio_record_volume_min}}) * 256))
+#define USBD_AUDIO_RECORD_VOLUME_MAX      ((SHORT)(({{more.usbd_audio_record_volume_max}}) * 256))
+#define USBD_AUDIO_RECORD_VOLUME_RES      ((USHORT)(({{more.usbd_audio_record_volume_res}}) * 256))
+#define USBD_AUDIO_RECORD_VOLUME_DEFAULT  ((SHORT)(({{more.usbd_audio_record_volume_default}}) * 256))
+{{/if}}
+{{/with}}
+{{#if core.basic.device_class.audio_core.more.audio_interrupt_support}}
+#ifdef UX_DEVICE_CLASS_AUDIO_INTERRUPT_SUPPORT
+{{#if (eq core.basic.device_class.audio_core.usbd_audio_version '1.0')}}
+/* Size in bytes of an audio interrupt status word (UAC 1.0 defines 2 bytes) */
+#ifndef USBD_AUDIO_INTERRUPT_STATUS_SIZE
+#define USBD_AUDIO_INTERRUPT_STATUS_SIZE  2U
+#endif
+{{else}}
+/* Size in bytes of an audio interrupt data message (UAC 2.0 defines 6 bytes) */
+#ifndef USBD_AUDIO_INTERRUPT_STATUS_SIZE
+#define USBD_AUDIO_INTERRUPT_STATUS_SIZE  6U
+#endif
+{{/if}}
+
+/* Number of interrupt data messages that can be queued */
+#ifndef USBD_AUDIO_INTERRUPT_STATUS_QUEUE_SIZE
+#define USBD_AUDIO_INTERRUPT_STATUS_QUEUE_SIZE  8U
+#endif
+#endif /* UX_DEVICE_CLASS_AUDIO_INTERRUPT_SUPPORT */
+{{/if}}
 /* Exported macros -----------------------------------------------------------*/
+/* Exported variables --------------------------------------------------------*/
 /* Exported functions prototypes -------------------------------------------- */
 VOID usbd_audio_activate(VOID *audio_instance);
 VOID usbd_audio_deactivate(VOID *audio_instance);
+VOID usbd_audio_set_control_values(VOID);
 UINT usbd_audio_control_process(UX_DEVICE_CLASS_AUDIO *audio_instance,
                                UX_SLAVE_TRANSFER *transfer);
+{{#if core.basic.device_class.audio_core.more.audio_interrupt_support}}
+#ifdef UX_DEVICE_CLASS_AUDIO_INTERRUPT_SUPPORT
+ULONG usbd_audio_interrupt_status_size(VOID);
+ULONG usbd_audio_interrupt_status_queue_size(VOID);
+#endif /* UX_DEVICE_CLASS_AUDIO_INTERRUPT_SUPPORT */
+{{/if}}
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

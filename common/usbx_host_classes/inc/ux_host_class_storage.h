@@ -8,6 +8,7 @@
  *
  * SPDX-License-Identifier: MIT
  **************************************************************************/
+// Portions of this file were generated with AI assistance.
 
 
 /**************************************************************************/
@@ -131,9 +132,13 @@ extern   "C" {
 
 /* Define Storage Class constants.  */
 
+#ifndef UX_HOST_CLASS_STORAGE_DEVICE_INIT_DELAY
 #define UX_HOST_CLASS_STORAGE_DEVICE_INIT_DELAY             (200)
-#define UX_HOST_CLASS_STORAGE_INSTANCE_SHUTDOWN_TIMER       (10)
+#endif
+#ifndef UX_HOST_CLASS_STORAGE_THREAD_SLEEP_TIME
 #define UX_HOST_CLASS_STORAGE_THREAD_SLEEP_TIME             (2000)
+#endif
+#define UX_HOST_CLASS_STORAGE_INSTANCE_SHUTDOWN_TIMER       (10)
 #define UX_HOST_CLASS_STORAGE_THREAD_PRIORITY_CLASS         UX_HOST_OS_CLASS_STORAGE_THREAD_PRIORITY_CLASS
 #define UX_HOST_CLASS_STORAGE_TRANSFER_TIMEOUT              10000
 #define UX_HOST_CLASS_STORAGE_CBI_STATUS_TIMEOUT            3000
@@ -465,6 +470,10 @@ typedef struct UX_HOST_CLASS_STORAGE_STRUCT
 #if !defined(UX_HOST_STANDALONE)
     UINT            (*ux_host_class_storage_transport) (struct UX_HOST_CLASS_STORAGE_STRUCT *storage, UCHAR * data_pointer);
     UX_SEMAPHORE    ux_host_class_storage_semaphore;
+    UX_SEMAPHORE    ux_host_class_storage_thread_exit_semaphore;
+    ULONG           ux_host_class_storage_thread_scan_number;
+    UINT            ux_host_class_storage_thread_active;
+    UINT            ux_host_class_storage_thread_exit_waiting;
 #else
     ULONG           ux_host_class_storage_flags;
     UINT            ux_host_class_storage_status;
@@ -557,6 +566,7 @@ typedef struct UX_HOST_CLASS_STORAGE_EXT_STRUCT
 #if !defined(UX_HOST_STANDALONE)
     UX_THREAD       ux_host_class_thread;
     CHAR            ux_host_class_thread_stack[UX_HOST_CLASS_STORAGE_THREAD_STACK_SIZE];
+    UX_SEMAPHORE    ux_host_class_storage_thread_protection_semaphore;
 #else
     ALIGN_TYPE      reserved;
 #endif

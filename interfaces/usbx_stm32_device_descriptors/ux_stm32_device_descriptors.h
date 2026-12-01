@@ -35,6 +35,26 @@ extern "C" {
 #define USBD_HID_CLASS_ACTIVATED        1U
 #endif
 
+#ifndef USBD_AUDIO_RECORD_ENABLED
+#define USBD_AUDIO_RECORD_ENABLED    1U
+#endif
+
+#ifndef USBD_AUDIO_PLAY_ENABLED
+#define USBD_AUDIO_PLAY_ENABLED    1U
+#endif
+
+/* USB Audio Class specification revision implemented by the audio function.  */
+#define USBD_AUDIO_VERSION_01_00     0x0100U
+#define USBD_AUDIO_VERSION_02_00     0x0200U
+
+#ifndef USBD_AUDIO_VERSION
+#define USBD_AUDIO_VERSION           USBD_AUDIO_VERSION_02_00
+#endif
+
+#if (USBD_AUDIO_VERSION != USBD_AUDIO_VERSION_01_00) && (USBD_AUDIO_VERSION != USBD_AUDIO_VERSION_02_00)
+#error "USBX AUDIO device class: USBD_AUDIO_VERSION must be USBD_AUDIO_VERSION_01_00 or USBD_AUDIO_VERSION_02_00."
+#endif
+
 /* Private includes ----------------------------------------------------------*/
 #if USBD_HID_CLASS_ACTIVATED == 1U
 #include "ux_device_class_hid.h"
@@ -315,6 +335,7 @@ typedef struct
 
 
 #if USBD_AUDIO_CLASS_ACTIVATED == 1U
+#if USBD_AUDIO_VERSION == USBD_AUDIO_VERSION_02_00
 typedef struct
 {
   UCHAR         bLength;
@@ -413,6 +434,96 @@ typedef struct
   UCHAR         bLockDelayUnits;
   USHORT        wLockDelay;
 } __PACKED USBD_AUDIO_CS_EP_DESC;
+
+#else /* USBD_AUDIO_VERSION == USBD_AUDIO_VERSION_01_00 */
+
+/* UAC 1.0 class specific audio control interface header. The baInterfaceNr
+   array that follows bInCollection is appended by the framework builder.  */
+typedef struct
+{
+  UCHAR         bLength;
+  UCHAR         bDescriptorType;
+  UCHAR         bDescriptorSubtype;
+  USHORT        bcdADC;
+  USHORT        wTotalLength;
+  UCHAR         bInCollection;
+} __PACKED USBD_AUDIO10_AC_CS_IF_DESC;
+
+typedef struct
+{
+  UCHAR         bLength;
+  UCHAR         bDescriptorType;
+  UCHAR         bDescriptorSubtype;
+  UCHAR         bTerminalID;
+  USHORT        wTerminalType;
+  UCHAR         bAssocTerminal;
+  UCHAR         bNrChannels;
+  USHORT        wChannelConfig;
+  UCHAR         iChannelNames;
+  UCHAR         iTerminal;
+} __PACKED USBD_AUDIO10_INPUT_TERMINAL_DESC;
+
+/* UAC 1.0 feature unit header. The bmaControls array, one entry of
+   bControlSize bytes per channel plus the master channel, and the iFeature
+   index that follows it are appended by the framework builder.  */
+typedef struct
+{
+  UCHAR         bLength;
+  UCHAR         bDescriptorType;
+  UCHAR         bDescriptorSubtype;
+  UCHAR         bUnitID;
+  UCHAR         bSourceID;
+  UCHAR         bControlSize;
+} __PACKED USBD_AUDIO10_FEATURE_UNIT_DESC;
+
+typedef struct
+{
+  UCHAR         bLength;
+  UCHAR         bDescriptorType;
+  UCHAR         bDescriptorSubtype;
+  UCHAR         bTerminalID;
+  USHORT        wTerminalType;
+  UCHAR         bAssocTerminal;
+  UCHAR         bSourceID;
+  UCHAR         iTerminal;
+} __PACKED USBD_AUDIO10_OUTPUT_TERMINAL_DESC;
+
+typedef struct
+{
+  UCHAR         bLength;
+  UCHAR         bDescriptorType;
+  UCHAR         bDescriptorSubtype;
+  UCHAR         bTerminalLink;
+  UCHAR         bDelay;
+  USHORT        wFormatTag;
+} __PACKED USBD_AUDIO10_AS_CS_IF_DESC;
+
+/* UAC 1.0 type I format descriptor, declaring a single discrete sampling
+   frequency coded on three bytes.  */
+typedef struct
+{
+  UCHAR         bLength;
+  UCHAR         bDescriptorType;
+  UCHAR         bDescriptorSubtype;
+  UCHAR         bFormatType;
+  UCHAR         bNrChannels;
+  UCHAR         bSubframeSize;
+  UCHAR         bBitResolution;
+  UCHAR         bSamFreqType;
+  UCHAR         tSamFreq[3];
+} __PACKED USBD_AUDIO10_FORMAT_TYPE_DESC;
+
+typedef struct
+{
+  UCHAR         bLength;
+  UCHAR         bDescriptorType;
+  UCHAR         bDescriptorSubtype;
+  UCHAR         bmAttributes;
+  UCHAR         bLockDelayUnits;
+  USHORT        wLockDelay;
+} __PACKED USBD_AUDIO10_CS_EP_DESC;
+
+#endif /* USBD_AUDIO_VERSION */
 #endif /* USBD_AUDIO_CLASS_ACTIVATED */
 
 
@@ -1049,23 +1160,38 @@ typedef struct _USBD_VIDEO_PROCESSING_UNIT_DESCRIPTOR {
 #else
 #define USBD_AUDIO_CONTROL_ITF_EP_NUMBERS       0x00U
 #endif
+
+/* UAC 1.0 leaves bInterfaceProtocol undefined, UAC 2.0 sets it to IP_VERSION_02_00.  */
+#if USBD_AUDIO_VERSION == USBD_AUDIO_VERSION_02_00
+#define USBD_AUDIO_ITF_PROTOCOL                 0x20U
+#else
+#define USBD_AUDIO_ITF_PROTOCOL                 0x00U
+#endif
+
+/* Number of audio streaming interfaces grouped in the audio function.  */
+#define USBD_AUDIO_STREAM_ITF_COUNT             ((USBD_AUDIO_RECORD_ENABLED) + (USBD_AUDIO_PLAY_ENABLED))
+
 #define USBD_AUDIO_CONTROL_ITF_CLASS            0x01U
 #define USBD_AUDIO_CONTROL_ITF_SUBCLASS         0x01U
-#define USBD_AUDIO_CONTROL_ITF_PROTOCOL         0x20U
+#define USBD_AUDIO_CONTROL_ITF_PROTOCOL         USBD_AUDIO_ITF_PROTOCOL
 
 #define USBD_AUDIO_STREAM_IN_ITF_NUMBERS        0x01U
 #define USBD_AUDIO_STREAM_IN_ITF_ATL_SETTING    0x00U
 #define USBD_AUDIO_STREAM_IN_ITF_EP_NUMBERS     0x00U
 #define USBD_AUDIO_STREAM_IN_ITF_CLASS          0x01U
 #define USBD_AUDIO_STREAM_IN_ITF_SUBCLASS       0x02U
-#define USBD_AUDIO_STREAM_IN_ITF_PROTOCOL       0x20U
+#define USBD_AUDIO_STREAM_IN_ITF_PROTOCOL       USBD_AUDIO_ITF_PROTOCOL
 
 #define USBD_AUDIO_STREAM_OUT_ITF_NUMBERS       0x02U
+#if USBD_AUDIO_RECORD_ENABLED == 0U
+#undef USBD_AUDIO_STREAM_OUT_ITF_NUMBERS
+#define USBD_AUDIO_STREAM_OUT_ITF_NUMBERS       0x01U
+#endif
 #define USBD_AUDIO_STREAM_OUT_ITF_ATL_SETTING   0x00U
 #define USBD_AUDIO_STREAM_OUT_ITF_EP_NUMBERS    0x00U
 #define USBD_AUDIO_STREAM_OUT_ITF_CLASS         0x01U
 #define USBD_AUDIO_STREAM_OUT_ITF_SUBCLASS      0x02U
-#define USBD_AUDIO_STREAM_OUT_ITF_PROTOCOL      0x20U
+#define USBD_AUDIO_STREAM_OUT_ITF_PROTOCOL      USBD_AUDIO_ITF_PROTOCOL
 
 #define USBD_AUDIO_STREAM_ALT_ITF_ATL_SETTING   0x01U
 #define USBD_AUDIO_STREAM_IN_ALT_EP_NUMBERS     0x01U
@@ -1090,6 +1216,20 @@ typedef struct _USBD_VIDEO_PROCESSING_UNIT_DESCRIPTOR {
 
 #ifndef USBD_AUDIO_FU_CONTROL_VOLUME
 #define USBD_AUDIO_FU_CONTROL_VOLUME            0x000CU
+#endif
+
+/* UAC 1.0 feature unit control bitmap, one byte per channel (D0 mute, D1 volume).  */
+#ifndef USBD_AUDIO10_FU_CONTROL_MUTE
+#define USBD_AUDIO10_FU_CONTROL_MUTE            0x01U
+#endif
+
+#ifndef USBD_AUDIO10_FU_CONTROL_VOLUME
+#define USBD_AUDIO10_FU_CONTROL_VOLUME          0x02U
+#endif
+
+/* UAC 1.0 PCM format tag used by the type I format descriptor.  */
+#ifndef USBD_AUDIO10_FORMAT_TAG_PCM
+#define USBD_AUDIO10_FORMAT_TAG_PCM             0x0001U
 #endif
 
 #ifndef USBD_AUDIO_CAPTURE_TERMINAL_INPUT_ID
@@ -1136,17 +1276,57 @@ typedef struct _USBD_VIDEO_PROCESSING_UNIT_DESCRIPTOR {
 #define USBD_AUDIO_RES_BIT                      0x10U
 #endif
 
-#define USBD_AUDIO_DATA_EP_TYPE                 0x05U
+#ifndef USBD_AUDIO_SAMPLING_FREQUENCY
+#define USBD_AUDIO_SAMPLING_FREQUENCY           48000U
+#endif
+
+#ifndef USBD_AUDIO_DATA_EP_TYPE
+#define USBD_AUDIO_DATA_EP_TYPE                 0x01U
+#endif
 #define USBD_AUDIO_FEEDBACK_EP_TYPE             0x11U
+
+#if USBD_AUDIO_VERSION == USBD_AUDIO_VERSION_02_00
+
+/* Input terminal, feature unit and output terminal of one UAC 2.0 stream.  */
+#define USBD_AUDIO_STREAM_UNITS_SIZE            (sizeof(USBD_AUDIO_INPUT_TERMINAL_DESC) + \
+                                                 sizeof(USBD_AUDIO_FEATURE_UNIT_DESC) + \
+                                                 sizeof(USBD_AUDIO_OUTPUT_TERMINAL_DESC))
 
 #define USBD_AUDIO_CONTROL_INTERFACE_SIZE       (sizeof(USBD_AUDIO_AC_CS_IF_DESC) + \
                                                  sizeof(USBD_AUDIO_CLOCK_SOURCE_DESC) + \
-                                                 sizeof(USBD_AUDIO_INPUT_TERMINAL_DESC) + \
-                                                 sizeof(USBD_AUDIO_FEATURE_UNIT_DESC) + \
-                                                 sizeof(USBD_AUDIO_OUTPUT_TERMINAL_DESC) + \
-                                                 sizeof(USBD_AUDIO_INPUT_TERMINAL_DESC) + \
-                                                 sizeof(USBD_AUDIO_FEATURE_UNIT_DESC) + \
-                                                 sizeof(USBD_AUDIO_OUTPUT_TERMINAL_DESC))
+                                                 ((ULONG)USBD_AUDIO_STREAM_ITF_COUNT * \
+                                                  USBD_AUDIO_STREAM_UNITS_SIZE))
+
+#else /* USBD_AUDIO_VERSION == USBD_AUDIO_VERSION_01_00 */
+
+/* The UAC 1.0 header carries one baInterfaceNr byte per streaming interface.  */
+#define USBD_AUDIO10_AC_HEADER_SIZE             (sizeof(USBD_AUDIO10_AC_CS_IF_DESC) + \
+                                                 (ULONG)USBD_AUDIO_STREAM_ITF_COUNT)
+
+/* The UAC 1.0 feature unit carries one bmaControls byte per channel plus the
+   master channel entry, followed by the iFeature string index.  */
+#define USBD_AUDIO10_FEATURE_UNIT_SIZE          (sizeof(USBD_AUDIO10_FEATURE_UNIT_DESC) + \
+                                                 (ULONG)USBD_AUDIO_CHANNEL_COUNT + 2UL)
+
+/* Input terminal, feature unit and output terminal of one UAC 1.0 stream.  */
+#define USBD_AUDIO_STREAM_UNITS_SIZE            (sizeof(USBD_AUDIO10_INPUT_TERMINAL_DESC) + \
+                                                 USBD_AUDIO10_FEATURE_UNIT_SIZE + \
+                                                 sizeof(USBD_AUDIO10_OUTPUT_TERMINAL_DESC))
+
+#define USBD_AUDIO_CONTROL_INTERFACE_SIZE       (USBD_AUDIO10_AC_HEADER_SIZE + \
+                                                 ((ULONG)USBD_AUDIO_STREAM_ITF_COUNT * \
+                                                  USBD_AUDIO_STREAM_UNITS_SIZE))
+
+/* Both alternate settings, class-specific streaming descriptors and the
+   9-byte data endpoint with its class-specific endpoint descriptor.
+   The optional feedback endpoint is accounted for by the builder.  */
+#define USBD_AUDIO10_STREAM_DESCRIPTORS_SIZE     (2UL * sizeof(USBD_INTERFACE_DESC) + \
+                                                 sizeof(USBD_AUDIO10_AS_CS_IF_DESC) + \
+                                                 sizeof(USBD_AUDIO10_FORMAT_TYPE_DESC) + \
+                                                 sizeof(USBD_ENDPOINT_DESC) + 2UL + \
+                                                 sizeof(USBD_AUDIO10_CS_EP_DESC))
+
+#endif /* USBD_AUDIO_VERSION */
 
 #endif /* USBD_AUDIO_CLASS_ACTIVATED */
 
@@ -1242,7 +1422,10 @@ typedef struct _USBD_VIDEO_PROCESSING_UNIT_DESCRIPTOR {
 #define USBD_PRINTER_ITF_ATL_SETTING            0x00U
 #define USBD_PRINTER_ITF_EP_NUMBERS             0x02U
 #define USBD_PRINTER_ITF_CLASS                  0x07U
+
+#ifndef USBD_PRINTER_ITF_PROTOCOL
 #define USBD_PRINTER_ITF_PROTOCOL               0x02U
+#endif /* USBD_PRINTER_ITF_PROTOCOL */
 
 #ifndef USBD_PRINTER_ITF_SUBCLASS
 #define USBD_PRINTER_ITF_SUBCLASS               0x01U

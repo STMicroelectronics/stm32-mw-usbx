@@ -46,7 +46,7 @@
     
 {{~assign "conditions" (@root.pdscAPI.getAllPDSCConditionsWithFilters exclude="Operating System Used, Use Device Core, Use Device Controllers, Use HID Device Class, 
 Use HID Mouse Device Class, Use HID Keyboard Device Class, Use HID Custom Device Class, Use CDC_ACM Device Class, Use MSC Device Class, 
-Use PIMA_MTP Device Class, Use Audio Device Class, Use Video Device Class, Use Printer Device Class, Use CCID Device Class, Use DFU Device Class, 
+Use PIMA_MTP Device Class, Use Audio Device Class, Use Audio Play Device Class, Use Audio Record Device Class, Use Video Device Class, Use Printer Device Class, Use CCID Device Class, Use DFU Device Class, 
 Use Host Core, Use Host Controllers, Use HID Host Class, Use HID Mouse Host Class, Use HID Keyboard Host Class, Use HID RCU Host Class, Use CDC_ACM Host Class, 
 Use MSC Host Class, Use PIMA_MTP Host Class, Use Audio Host Class, Use Video Host Class, Use Printer Host Class, Use GSER Host Class,Use PROLIFIC Host Class, 
 Use SWAR Host Class, Use HUB Host Class, Use dpump Device Class, Use dpump Host Class")}}
@@ -113,6 +113,16 @@ Use SWAR Host Class, Use HUB Host Class, Use dpump Device Class, Use dpump Host 
       {{#if (@root.EnvVarAPI.getVariableValue 'Audio_Device_Class')}}
       <require Cclass="USB" Cgroup="USBX Device Class" Csub="AUDIO"/>
       <require Cclass="USB" Cgroup="STM32CubeMX2 Codegen" Csub="Audio_Device_Class"/>
+      {{/if}}
+    </condition>
+    <condition id="Use Audio Play Device Class">
+      {{#if (and (@root.EnvVarAPI.getVariableValue 'Audio_Device_Class') (@root.EnvVarAPI.getVariableValue 'Audio_Play_Device_Class'))}}
+      <require Cclass="USB" Cgroup="STM32CubeMX2 Codegen" Csub="Audio_Play_Device_Class"/>
+      {{/if}}
+    </condition>
+    <condition id="Use Audio Record Device Class">
+      {{#if (and (@root.EnvVarAPI.getVariableValue 'Audio_Device_Class') (@root.EnvVarAPI.getVariableValue 'Audio_Record_Device_Class'))}}
+      <require Cclass="USB" Cgroup="STM32CubeMX2 Codegen" Csub="Audio_Record_Device_Class"/>
       {{/if}}
     </condition>    
     <condition id="Use Video Device Class">

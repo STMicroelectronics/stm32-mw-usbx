@@ -1,10 +1,10 @@
 {
     "bomFormat": "CycloneDX",
     "specVersion": "1.5",
-    "serialNumber": "urn:uuid:0d53590b-ef18-4020-9135-c2c5536a70a6",
+    "serialNumber": "urn:uuid:65adc10d-680d-4ddd-9984-d136b7d3c488",
     "version": 1,
     "metadata": {
-        "timestamp": "2026-09-15T13:15:53Z",
+        "timestamp": "2026-11-03T08:53:57Z",
         "tools": [
             {
                 "vendor": "Black Duck",
@@ -24,9 +24,9 @@
         ],
         "component": {
             "type": "application",
-            "bom-ref": "ab60f35f-0d0c-40e3-88c2-1c1ebca73a6d",
+            "bom-ref": "6c3b0adc-4728-4e2b-aa2e-e9bf046cef1d",
             "name": "USBX",
-            "version": "2.2.0",
+            "version": "2.3.0",
             "licenses": [
                 {
                     "license": {
@@ -44,7 +44,7 @@
                 },
                 {
                     "name": "BlackDuck-ComponentVersion",
-                    "value": "ab60f35f-0d0c-40e3-88c2-1c1ebca73a6d"
+                    "value": "6c3b0adc-4728-4e2b-aa2e-e9bf046cef1d"
                 }
             ]
         },
@@ -55,10 +55,9 @@
     "components": [
         {
             "type": "library",
-            "bom-ref": "ab60f35f-0d0c-40e3-88c2-1c1ebca73a6d---06f8edef-0459-4e81-a1c0-2f883b281b76",
-            "author": "STMicroelectronics",
+            "bom-ref": "6c3b0adc-4728-4e2b-aa2e-e9bf046cef1d---4d2c9618-f948-4c30-be07-7cd08642bdea",
             "name": "eclipse-threadx/usbx_STM32",
-            "version": "v6.5.1_rel / ST modified 20260921",
+            "version": "v6.5.2_rel / ST modified 20261123",
             "licenses": [
                 {
                     "license": {
@@ -76,15 +75,15 @@
                 },
                 {
                     "name": "BlackDuck-ComponentVersion",
-                    "value": "06f8edef-0459-4e81-a1c0-2f883b281b76"
+                    "value": "4d2c9618-f948-4c30-be07-7cd08642bdea"
                 }
             ]
         },
         {
             "type": "library",
-            "bom-ref": "ab60f35f-0d0c-40e3-88c2-1c1ebca73a6d---f8a2fd53-235a-4e9c-9ce0-e5faa3c69cc5",
+            "bom-ref": "6c3b0adc-4728-4e2b-aa2e-e9bf046cef1d---60fd8ab6-bb2d-489b-83eb-7b8c03372951",
             "name": "USBX",
-            "version": "v6.5.1.202602_rel",
+            "version": "v6.5.2.202603_rel",
             "licenses": [
                 {
                     "license": {
@@ -102,47 +101,17 @@
                 },
                 {
                     "name": "BlackDuck-ComponentVersion",
-                    "value": "f8a2fd53-235a-4e9c-9ce0-e5faa3c69cc5"
-                }
-            ]
-        },
-        {
-            "type": "library",
-            "bom-ref": "ab60f35f-0d0c-40e3-88c2-1c1ebca73a6d---4b8dd2f8-bdd8-4a1a-9908-eaf0a3644404",
-            "name": "USBX",
-            "version": "v6.5.1.202602_rel",
-            "licenses": [
-                {
-                    "license": {
-                        "id": "MIT"
-                    }
-                }
-            ],
-            "pedigree": {
-                "notes": "MIT License"
-            },
-            "properties": [
-                {
-                    "name": "BlackDuck-Component",
-                    "value": "56a7f506-1824-45e5-9a42-b35248532c94"
-                },
-                {
-                    "name": "BlackDuck-ComponentVersion",
-                    "value": "f8a2fd53-235a-4e9c-9ce0-e5faa3c69cc5"
-                },
-                {
-                    "name": "BlackDuck-ComponentOrigin",
-                    "value": "4b8dd2f8-bdd8-4a1a-9908-eaf0a3644404"
+                    "value": "60fd8ab6-bb2d-489b-83eb-7b8c03372951"
                 }
             ]
         }
     ],
     "dependencies": [
         {
-            "ref": "ab60f35f-0d0c-40e3-88c2-1c1ebca73a6d",
+            "ref": "6c3b0adc-4728-4e2b-aa2e-e9bf046cef1d",
             "dependsOn": [
-                "ab60f35f-0d0c-40e3-88c2-1c1ebca73a6d---06f8edef-0459-4e81-a1c0-2f883b281b76",
-                "ab60f35f-0d0c-40e3-88c2-1c1ebca73a6d---f8a2fd53-235a-4e9c-9ce0-e5faa3c69cc5"
+                "6c3b0adc-4728-4e2b-aa2e-e9bf046cef1d---4d2c9618-f948-4c30-be07-7cd08642bdea",
+                "6c3b0adc-4728-4e2b-aa2e-e9bf046cef1d---60fd8ab6-bb2d-489b-83eb-7b8c03372951"
             ]
         }
     ]

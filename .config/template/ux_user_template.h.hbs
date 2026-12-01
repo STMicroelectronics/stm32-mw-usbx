@@ -1,6 +1,8 @@
 {{assign "usbxFilter" (JSONparse '{"cgroup": "STM32CubeMX2 Config", "csub": "USBX"}')~}}
 {{assign 'usbx_context' (@root.SWConfigurationAPI.getInstancesConfiguration @root.usbxFilter)~}}
 {{assign 'usbx_cxt' @root.usbx_context.[0].settings.parameters~}}
+{{!-- RTOS-only parameters keep their stored value when disabled in the UI: guard them with the selected OS --}}
+{{assign 'usbx_rtos' (helper_usbx_is_freertos @root.usbx_cxt.core.basic.usb_core_system.ux_standalone)~}}
 /***************************************************************************
   * Copyright (c) 2025 Microsoft Corporation
   *
@@ -66,25 +68,25 @@ extern "C" {
 {{/if}}
 /* This is the thread priority value for the USBX enumeration threads that monitor
    the bus topology.  */
-{{#if (eq ux_thread_priority_enum 5)}}
-/* #define UX_THREAD_PRIORITY_ENUM 5 */
-{{else}}
+{{#if (and @root.usbx_rtos (helper_usbx_has_parameter this 'ux_thread_priority_enum'))}}
 #define UX_THREAD_PRIORITY_ENUM {{ux_thread_priority_enum}}
+{{else}}
+/* #define UX_THREAD_PRIORITY_ENUM 5 */
 {{/if}}
 
 /* This is the thread priority value for the USBX class threads that monitor
    the bus topology.  */
-{{#if (eq ux_thread_priority_class 5)}}
-/* #define UX_THREAD_PRIORITY_CLASS 5 */
-{{else}}
+{{#if (and @root.usbx_rtos (helper_usbx_has_parameter this 'ux_thread_priority_class'))}}
 #define UX_THREAD_PRIORITY_CLASS {{ux_thread_priority_class}}
+{{else}}
+/* #define UX_THREAD_PRIORITY_CLASS 5 */
 {{/if}}
 
 /* Define USBX Generic Thread Stack Size.  */
-{{#if (eq ux_thread_stack_size 2048)}}
-/* #define UX_THREAD_STACK_SIZE (2 * 1024) */
-{{else}}
+{{#if (and @root.usbx_rtos (helper_usbx_has_parameter this 'ux_thread_stack_size'))}}
 #define UX_THREAD_STACK_SIZE {{ux_thread_stack_size}}
+{{else}}
+/* #define UX_THREAD_STACK_SIZE (2 * 1024) */
 {{/if}}
 
 /* Defined, this option enables the basic USBX error checking. This define is typically used
@@ -104,34 +106,34 @@ extern "C" {
 {{/if}}
 
 /* This value actually defines the time slice that will be used for threads. */
-{{#if (eq more.ux_no_time_slice 0)}}
-/* #define UX_NO_TIME_SLICE (0ul) */
-{{else}}
+{{#if (and @root.usbx_rtos (helper_usbx_has_parameter more 'ux_no_time_slice'))}}
 #define UX_NO_TIME_SLICE {{more.ux_no_time_slice}}
+{{else}}
+/* #define UX_NO_TIME_SLICE (0ul) */
 {{/if}}
 
 /* Defined, this value represents how many ticks per seconds for a specific hardware platform.
    The default is 1000 indicating 1 tick per millisecond.  */
-{{#if (eq more.ux_periodic_rate 100)}}
-/* #define UX_PERIODIC_RATE 100 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_periodic_rate')}}
 #define UX_PERIODIC_RATE {{more.ux_periodic_rate}}
+{{else}}
+/* #define UX_PERIODIC_RATE 100 */
 {{/if}}
 
 /* Define control transfer timeout value in millisecond.
    The default is 10000 milliseconds.  */
-{{#if (eq more.ux_control_transfer_timeout 10000)}}
-/* #define UX_CONTROL_TRANSFER_TIMEOUT 10000 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_control_transfer_timeout')}}
 #define UX_CONTROL_TRANSFER_TIMEOUT {{more.ux_control_transfer_timeout}}
+{{else}}
+/* #define UX_CONTROL_TRANSFER_TIMEOUT 10000 */
 {{/if}}
 
 /* Define non control transfer timeout value in millisecond.
    The default is 50000 milliseconds.  */
-{{#if (eq more.ux_non_control_transfer_timeout 50000)}}
-/* #define UX_NON_CONTROL_TRANSFER_TIMEOUT 50000 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_non_control_transfer_timeout')}}
 #define UX_NON_CONTROL_TRANSFER_TIMEOUT {{more.ux_non_control_transfer_timeout}}
+{{else}}
+/* #define UX_NON_CONTROL_TRANSFER_TIMEOUT 50000 */
 {{/if}}
 
 /* Defined, this value forces the memory allocation scheme to enforce alignment
@@ -145,17 +147,18 @@ extern "C" {
 
 /* Defined, this value represents the size of the log pool.
 */
-{{#if (eq more.ux_debug_log_size 16384)}}
-/* #define UX_DEBUG_LOG_SIZE (16 * 1024) */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_debug_log_size')}}
 #define UX_DEBUG_LOG_SIZE {{more.ux_debug_log_size}}
+{{else}}
+/* #define UX_DEBUG_LOG_SIZE (16 * 1024) */
 {{/if}}
 /* Defined, this value represents minimal allocated memory alignment in number of bytes.
-   The default is UX_ALIGN_8 (0x07) to align allocated memory to 8 bytes.  */
-{{#if (eq more.ux_align_min 8)}}
-/* #define UX_ALIGN_MIN UX_ALIGN_8 */
+   The default is UX_ALIGN_8 (0x07) to align allocated memory to 8 bytes.
+   USBX expects an alignment mask, so convert the configured byte count to bytes - 1.  */
+{{#if (helper_usbx_has_parameter more 'ux_align_min')}}
+#define UX_ALIGN_MIN ({{more.ux_align_min}}U - 1U)
 {{else}}
-#define UX_ALIGN_MIN {{more.ux_align_min}}
+/* #define UX_ALIGN_MIN UX_ALIGN_8 */
 {{/if}}
 
 /* Defined, the _name in structs are referenced by pointer instead of by contents.
@@ -171,48 +174,49 @@ extern "C" {
 {{/with}}
 {{!-- START of device_class --}}
 {{#with device_class~}}
-{{!-- START of device_core --}}
+{{!-- START of device_core: device parameters are generated only when a device class is enabled --}}
+{{#if (helper_usbx_has_device_class_selected this)}}
 {{#with device_core~}}
 
 /* Defined, this value is the maximum number of classes in the device stack that can be loaded by
    USBX. */
-{{#if (eq ux_max_slave_class_driver 2)}}
-/* #define UX_MAX_SLAVE_CLASS_DRIVER 2 */
-{{else}}
+{{#if (helper_usbx_has_parameter this 'ux_max_slave_class_driver')}}
 #define UX_MAX_SLAVE_CLASS_DRIVER {{ux_max_slave_class_driver}}
+{{else}}
+/* #define UX_MAX_SLAVE_CLASS_DRIVER 2 */
 {{/if}}
 
 /* Defined, this value is the maximum number of interfaces in the device framework.  */
-{{#if (eq ux_max_slave_interfaces 16)}}
-/* #define UX_MAX_SLAVE_INTERFACES 16 */
-{{else}}
+{{#if (helper_usbx_has_parameter this 'ux_max_slave_interfaces')}}
 #define UX_MAX_SLAVE_INTERFACES {{ux_max_slave_interfaces}}
+{{else}}
+/* #define UX_MAX_SLAVE_INTERFACES 16 */
 {{/if}}
 
 /* Defined, this value represents the current number of SCSI logical units represented in the device
    storage class driver.  */
-{{#if (eq more.ux_max_slave_lun 1)}}
-/* #define UX_MAX_SLAVE_LUN 1 */
-{{else}}
+{{#if (and @root.usbx_cxt.core.basic.device_class.msc_class (helper_usbx_has_parameter more 'ux_max_slave_lun'))}}
 #define UX_MAX_SLAVE_LUN {{more.ux_max_slave_lun}}
+{{else}}
+/* #define UX_MAX_SLAVE_LUN 1 */
 {{/if}}
 
 /* Defined, this value represents the maximum number of bytes received on a control endpoint in
    the device stack. The default is 256 bytes but can be reduced in memory constrained environments.  */
-{{#if (eq more.ux_slave_request_control_max_length 256)}}
-/* #define UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH 256 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_slave_request_control_max_length')}}
 #define UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH {{more.ux_slave_request_control_max_length}}
+{{else}}
+/* #define UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH 256 */
 {{/if}}
 
 /* Defined, this value represents the maximum number of bytes that can be received or transmitted
    on any endpoint. This value cannot be less than the maximum packet size of any endpoint. The default
    is 4096 bytes but can be reduced in memory constrained environments. For cd-rom support in the storage
    class, this value cannot be less than 2048.  */
-{{#if (eq more.ux_slave_request_data_max_length 2048)}}
-/* #define UX_SLAVE_REQUEST_DATA_MAX_LENGTH 2048 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_slave_request_data_max_length')}}
 #define UX_SLAVE_REQUEST_DATA_MAX_LENGTH {{more.ux_slave_request_data_max_length}}
+{{else}}
+/* #define UX_SLAVE_REQUEST_DATA_MAX_LENGTH 2048 */
 {{/if}}
 
 /* Defined, this value will only enable the device side of usbx.  */
@@ -223,28 +227,28 @@ extern "C" {
 {{/if}}
 
 /* This is the ThreadX priority value for the device controller thread.  */
-{{#if (eq @root.usbx_cxt.interfaces.logical_interface.device_controllers.ux_thread_priority_dcd 20)}}
-/* #define UX_THREAD_PRIORITY_DCD 20 */
-{{else}}
+{{#if (and (and @root.usbx_rtos @root.usbx_cxt.interfaces.logical_interface.device_controllers_enable) (helper_usbx_has_parameter @root.usbx_cxt.interfaces.logical_interface.device_controllers 'ux_thread_priority_dcd'))}}
 #define UX_THREAD_PRIORITY_DCD {{@root.usbx_cxt.interfaces.logical_interface.device_controllers.ux_thread_priority_dcd}}
+{{else}}
+/* #define UX_THREAD_PRIORITY_DCD 20 */
 {{/if}}
 
 /* Works if ux_device_initialize_framework_scan_disable is defined.
    This value represents max number of endpoints (except EP0) activated at the same time.
  */
-{{#if (eq more.ux_max_device_endpoints 6)}}
-/* #define UX_MAX_DEVICE_ENDPOINTS 6 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_max_device_endpoints')}}
 #define UX_MAX_DEVICE_ENDPOINTS {{more.ux_max_device_endpoints}}
+{{else}}
+/* #define UX_MAX_DEVICE_ENDPOINTS 6 */
 {{/if}}
 
 /* Works if ux_device_initialize_framework_scan_disable is defined.
    This value represents max number of interfaces activated at the same time.
  */
-{{#if (eq more.ux_max_device_interfaces 6)}}
-/* #define UX_MAX_DEVICE_INTERFACES 6 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_max_device_interfaces')}}
 #define UX_MAX_DEVICE_INTERFACES {{more.ux_max_device_interfaces}}
+{{else}}
+/* #define UX_MAX_DEVICE_INTERFACES 6 */
 {{/if}}
 
 /* Defined, this macro enables device bi-directional-endpoint support.  */
@@ -258,10 +262,10 @@ extern "C" {
    0 - The default, endpoint buffer is managed by core stack. Each endpoint takes ux_slave_request_data_max_length bytes.
    1 - Endpoint buffer managed by classes. In this case not all endpoints consume ux_slave_request_data_max_length bytes.
 */
-{{#if (eq more.ux_device_endpoint_buffer_owner 0)}}
-/* #define UX_DEVICE_ENDPOINT_BUFFER_OWNER 0 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_device_endpoint_buffer_owner')}}
 #define UX_DEVICE_ENDPOINT_BUFFER_OWNER {{more.ux_device_endpoint_buffer_owner}}
+{{else}}
+/* #define UX_DEVICE_ENDPOINT_BUFFER_OWNER 0 */
 {{/if}}
 
 /* Defined, this enables processing of Get String Descriptor requests with zero Language ID.
@@ -294,6 +298,7 @@ extern "C" {
 {{/if}}
 {{!-- END of device_core --}}
 {{/with}}
+{{/if}}
 {{!-- START of hid_class --}}
 {{#if hid_class}}
 {{!-- START of hid_core --}}
@@ -301,19 +306,19 @@ extern "C" {
 /* Defined, this value represents the the maximum length of HID reports on the
    device.
  */
-{{#if ux_device_class_hid_event_buffer_length}}
+{{#if (helper_usbx_has_parameter this 'ux_device_class_hid_event_buffer_length')}}
 #define UX_DEVICE_CLASS_HID_EVENT_BUFFER_LENGTH {{ux_device_class_hid_event_buffer_length}}
 {{else}}
-/* #define UX_DEVICE_CLASS_HID_EVENT_BUFFER_LENGTH */
+/* #define UX_DEVICE_CLASS_HID_EVENT_BUFFER_LENGTH 64 */
 {{/if}}
 
 /* Defined, this value represents the the maximum number of HID events/reports
    that can be queued at once.
  */
-{{#if more.ux_device_class_hid_max_events_queue}}
+{{#if (helper_usbx_has_parameter more 'ux_device_class_hid_max_events_queue')}}
 #define UX_DEVICE_CLASS_HID_MAX_EVENTS_QUEUE {{more.ux_device_class_hid_max_events_queue}}
 {{else}}
-/* #define UX_DEVICE_CLASS_HID_MAX_EVENTS_QUEUE */
+/* #define UX_DEVICE_CLASS_HID_MAX_EVENTS_QUEUE 8 */
 {{/if}}
 /* Defined, it enables device HID zero copy and flexible queue support (works if HID owns endpoint buffer).
     Enabled, the internal queue buffer is directly used for transfer, the APIs are kept to keep
@@ -417,10 +422,14 @@ extern "C" {
        b8-31: bwPollTimeout
        bwPollTimeout supported.
 */
+{{#if (helper_usbx_has_parameter more 'dfu_status_mode')}}
 {{#if more.dfu_status_mode}}
 #define UX_DEVICE_CLASS_DFU_STATUS_MODE                     1
 {{else}}
-/* #define UX_DEVICE_CLASS_DFU_STATUS_MODE */
+#define UX_DEVICE_CLASS_DFU_STATUS_MODE                     0
+{{/if}}
+{{else}}
+/* #define UX_DEVICE_CLASS_DFU_STATUS_MODE 0 */
 {{/if}}
 /* Defined, this macro will enable custom request process callback.  */
 {{#if more.dfu_custom_request_enable}}
@@ -433,11 +442,23 @@ extern "C" {
    The value is 3 bytes long (max 0xFFFFFFu).
    By default the bwPollTimeout is 1 (means 1ms).
  */
+{{#if (helper_usbx_has_parameter more 'dfu_status_polltimeout')}}
 #define UX_DEVICE_CLASS_DFU_STATUS_POLLTIMEOUT              {{more.dfu_status_polltimeout}}
+{{else}}
+/* #define UX_DEVICE_CLASS_DFU_STATUS_POLLTIMEOUT 1 */
+{{/if}}
 /* Media Erase Time  */
+{{#if (helper_usbx_has_parameter more 'dfu_media_erase_time')}}
 #define DFU_MEDIA_ERASE_TIME                                {{more.dfu_media_erase_time}}
+{{else}}
+/* #define DFU_MEDIA_ERASE_TIME 1 */
+{{/if}}
 /* Time to program media  */
+{{#if (helper_usbx_has_parameter more 'dfu_media_program_time')}}
 #define DFU_MEDIA_PROGRAM_TIME                              {{more.dfu_media_program_time}}
+{{else}}
+/* #define DFU_MEDIA_PROGRAM_TIME 5 */
+{{/if}}
 {{!-- END of dfu_core --}}
 {{/with}}
 {{/if}}
@@ -445,18 +466,10 @@ extern "C" {
 {{!-- START of audio_core --}}
 {{#with audio_core~}}
 /* Defined, this macro enables device audio feedback endpoint support.  */
-{{#if audio_feedback_support}}
+{{#if (and audio_playback more.audio_feedback_support)}}
 #define UX_DEVICE_CLASS_AUDIO_FEEDBACK_SUPPORT
 {{else}}
 /* #define UX_DEVICE_CLASS_AUDIO_FEEDBACK_SUPPORT  */
-{{/if}}
-/* Works if ux_device_endpoint_buffer_owner is 1.
-     Defined, it represents feedback endpoint buffer size.
-     It should be larger than feedback endpoint max packet size in framework.  */
-{{#if (eq ux_device_class_audio_feedback_endpoint_buffer_size 8)}}
-/* #define UX_DEVICE_CLASS_AUDIO_FEEDBACK_ENDPOINT_BUFFER_SIZE    8 */
-{{else}}
-#define UX_DEVICE_CLASS_AUDIO_FEEDBACK_ENDPOINT_BUFFER_SIZE     {{ux_device_class_audio_feedback_endpoint_buffer_size}}
 {{/if}}
 
 /* defined, this macro enables device audio interrupt endpoint support.  */
@@ -472,10 +485,10 @@ extern "C" {
 {{!-- START of printer_core --}}
 {{#with printer_core~}}
 /* Printer Interface Protocol */
-{{#if (eq usbd_printer_interface_protocol 2)}}
-/* #define UX_DEVICE_CLASS_PRINTER_INTERFACE_PROTOCOL 2 */
-{{else}}
+{{#if (helper_usbx_has_parameter this 'usbd_printer_interface_protocol')}}
 #define UX_DEVICE_CLASS_PRINTER_INTERFACE_PROTOCOL {{usbd_printer_interface_protocol}}
+{{else}}
+/* #define UX_DEVICE_CLASS_PRINTER_INTERFACE_PROTOCOL 2 */
 {{/if}}
 /* Auto Zero-Length Packet for Printer Write  */
 {{#if more.ux_device_class_printer_write_auto_zlp}}
@@ -514,27 +527,28 @@ extern "C" {
 {{/with}}
 {{!-- START of host_class --}}
 {{#with host_class~}}
-{{!-- START of host_core --}}
+{{!-- START of host_core: host parameters are generated only when a host class is enabled --}}
+{{#if (helper_usbx_has_host_class_selected this)}}
 {{#with host_core~}}
 /* Define USBX Host Enum Thread Stack Size.*/
-{{#if (eq ux_host_enum_thread_stack_size 2048)}}
-/* #define UX_HOST_ENUM_THREAD_STACK_SIZE 2048 */
-{{else}}
+{{#if (and @root.usbx_rtos (helper_usbx_has_parameter this 'ux_host_enum_thread_stack_size'))}}
 #define UX_HOST_ENUM_THREAD_STACK_SIZE {{ux_host_enum_thread_stack_size}}
+{{else}}
+/* #define UX_HOST_ENUM_THREAD_STACK_SIZE 2048 */
 {{/if}}
 
 /* Define USBX Host HCD Thread Stack Size. */
-{{#if (eq @root.usbx_cxt.interfaces.logical_interface.host_controllers.ux_host_hcd_thread_stack_size 2048)}}
-/* #define UX_HOST_HCD_THREAD_STACK_SIZE 2048 */
-{{else}}
+{{#if (and (and @root.usbx_rtos @root.usbx_cxt.interfaces.logical_interface.host_controllers_enable) (helper_usbx_has_parameter @root.usbx_cxt.interfaces.logical_interface.host_controllers 'ux_host_hcd_thread_stack_size'))}}
 #define UX_HOST_HCD_THREAD_STACK_SIZE {{@root.usbx_cxt.interfaces.logical_interface.host_controllers.ux_host_hcd_thread_stack_size}}
+{{else}}
+/* #define UX_HOST_HCD_THREAD_STACK_SIZE 2048 */
 {{/if}}
 
 /* Define USBX Host HNP Polling Thread Stack Size.*/
-{{#if (eq more.ux_host_hnp_polling_thread_stack 2048)}}
-/* #define UX_HOST_HNP_POLLING_THREAD_STACK 2048 */
-{{else}}
+{{#if (and @root.usbx_rtos (helper_usbx_has_parameter more 'ux_host_hnp_polling_thread_stack'))}}
 #define UX_HOST_HNP_POLLING_THREAD_STACK {{more.ux_host_hnp_polling_thread_stack}}
+{{else}}
+/* #define UX_HOST_HNP_POLLING_THREAD_STACK 2048 */
 {{/if}}
 
 /* Defined, this value controls host configuration instance creation, include all
@@ -544,11 +558,14 @@ extern "C" {
     UX_HOST_STACK_CONFIGURATION_INSTANCE_CREATE_OWNED (1) - Create things owned by class driver.
    Not defined, default setting is applied.
  */
-{{#if (eq more.ux_host_stack_configuration_instance_create_control false)}}
-/* #define UX_HOST_STACK_CONFIGURATION_INSTANCE_CREATE_CONTROL UX_HOST_STACK_CONFIGURATION_INSTANCE_CREATE_OWNED */
-{{else}}
-
+{{#if (helper_usbx_has_parameter more 'ux_host_stack_configuration_instance_create_control')}}
+{{#if more.ux_host_stack_configuration_instance_create_control}}
 #define UX_HOST_STACK_CONFIGURATION_INSTANCE_CREATE_CONTROL UX_HOST_STACK_CONFIGURATION_INSTANCE_CREATE_OWNED
+{{else}}
+#define UX_HOST_STACK_CONFIGURATION_INSTANCE_CREATE_CONTROL UX_HOST_STACK_CONFIGURATION_INSTANCE_CREATE_ALL
+{{/if}}
+{{else}}
+/* #define UX_HOST_STACK_CONFIGURATION_INSTANCE_CREATE_CONTROL UX_HOST_STACK_CONFIGURATION_INSTANCE_CREATE_OWNED */
 {{/if}}
 
 /* Defined, this value will only enable the host side of usbx.  */
@@ -566,10 +583,10 @@ extern "C" {
 {{/if}}
 
 /* This is the Thread priority value for the host controller thread */
-{{#if (eq @root.usbx_cxt.interfaces.logical_interface.host_controllers.ux_thread_priority_hcd 20)}}
-/* #define UX_THREAD_PRIORITY_HCD 20 */
-{{else}}
+{{#if (and (and @root.usbx_rtos @root.usbx_cxt.interfaces.logical_interface.host_controllers_enable) (helper_usbx_has_parameter @root.usbx_cxt.interfaces.logical_interface.host_controllers 'ux_thread_priority_hcd'))}}
 #define UX_THREAD_PRIORITY_HCD {{@root.usbx_cxt.interfaces.logical_interface.host_controllers.ux_thread_priority_hcd}}
+{{else}}
+/* #define UX_THREAD_PRIORITY_HCD 20 */
 {{/if}}
 
 /* Defined, this value is the maximum number of classes that can be loaded by USBX. This value
@@ -577,17 +594,17 @@ extern "C" {
    particular implementation of USBX needs the hub class, the printer class, and the storage
    class, then the ux_max_classes value can be set to 3 regardless of the number of devices
    that belong to these classes.  */
-{{#if (eq more.ux_max_classes 2)}}
-/* #define UX_MAX_CLASSES 2 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_max_classes')}}
 #define UX_MAX_CLASSES {{more.ux_max_classes}}
+{{else}}
+/* #define UX_MAX_CLASSES 2 */
 {{/if}}
 
 /* UX_MAX_TT */
-{{#if (eq more.ux_max_tt 8)}}
-/* #define UX_MAX_TT 8 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_max_tt')}}
 #define UX_MAX_TT {{more.ux_max_tt}}
+{{else}}
+/* #define UX_MAX_TT 8 */
 {{/if}}
 
 /* Defined, this macro enables host device class code validation.
@@ -606,29 +623,29 @@ extern "C" {
    scaled down to conserve memory. Note that this value represents the total number of devices
    regardless of the number of USB buses in the system.  */
 
-{{#if (eq more.ux_max_devices 127)}}
-/* #define UX_MAX_DEVICES 127 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_max_devices')}}
 #define UX_MAX_DEVICES {{more.ux_max_devices}}
+{{else}}
+/* #define UX_MAX_DEVICES 127 */
 
 {{/if}}
 {{#if @root.usbx_cxt.interfaces.logical_interface.host_controllers_enable}}
 /* Defined, this value represents the maximum number of Ed, regular TDs and Isochronous TDs. These values
    depend on the type of host controller and can be reduced in memory constrained environments.  */
-{{#if (eq @root.usbx_cxt.interfaces.logical_interface.host_controllers.more.ux_max_ed 80)}}
-/* #define UX_MAX_ED 80 */
-{{else}}
+{{#if (helper_usbx_has_parameter @root.usbx_cxt.interfaces.logical_interface.host_controllers.more 'ux_max_ed')}}
 #define UX_MAX_ED {{@root.usbx_cxt.interfaces.logical_interface.host_controllers.more.ux_max_ed}}
-{{/if}}
-{{#if (eq @root.usbx_cxt.interfaces.logical_interface.host_controllers.more.ux_max_td 128)}}
-/* #define UX_MAX_TD 128 */
 {{else}}
+/* #define UX_MAX_ED 80 */
+{{/if}}
+{{#if (helper_usbx_has_parameter @root.usbx_cxt.interfaces.logical_interface.host_controllers.more 'ux_max_td')}}
 #define UX_MAX_TD {{@root.usbx_cxt.interfaces.logical_interface.host_controllers.more.ux_max_td}}
-{{/if}}
-{{#if (eq @root.usbx_cxt.interfaces.logical_interface.host_controllers.more.ux_max_iso_td 1)}}
-/* #define UX_MAX_ISO_TD 1 */
 {{else}}
+/* #define UX_MAX_TD 128 */
+{{/if}}
+{{#if (helper_usbx_has_parameter @root.usbx_cxt.interfaces.logical_interface.host_controllers.more 'ux_max_iso_td')}}
 #define UX_MAX_ISO_TD {{@root.usbx_cxt.interfaces.logical_interface.host_controllers.more.ux_max_iso_td}}
+{{else}}
+/* #define UX_MAX_ISO_TD 1 */
 {{/if}}
 /* Defined, this value represents the number of different host controllers available in the system.
    For USB 1.1 support, this value will usually be 1. For USB 2.0 support, this value can be more
@@ -636,39 +653,41 @@ extern "C" {
    If, for instance, there are two instances of OHCI running, or one EHCI and one OHCI controller
    running, UX_MAX_HCD should be set to 2.
    for STM32 MCUs same host controller addresses USB 1.1 and USB 2.0 support so UX_MAX_HCD can be set to 1. */
-{{#if (eq @root.usbx_cxt.interfaces.logical_interface.host_controllers.more.ux_max_hcd 2)}}
-/* #define UX_MAX_HCD 2 */
-{{else}}
+{{#if (helper_usbx_has_parameter @root.usbx_cxt.interfaces.logical_interface.host_controllers.more 'ux_max_hcd')}}
 #define UX_MAX_HCD {{@root.usbx_cxt.interfaces.logical_interface.host_controllers.more.ux_max_hcd}}
+{{else}}
+/* #define UX_MAX_HCD 2 */
 {{/if}}
 {{/if}}
 {{!-- END of host_core --}}
 {{/with}}
+{{/if}}
 {{!-- START of hid_core --}}
+{{#if hid_class}}
 {{#with hid_core~}}
 /* Defined, this value represents the maximum size of the HID decompressed buffer. This cannot be determined
    in advance so we allocate a big block, usually 4K but for simple HID devices like keyboard and mouse
    it can be reduced a lot. */
-{{#if (eq ux_host_class_hid_decompression_buffer 4096)}}
-/* #define UX_HOST_CLASS_HID_DECOMPRESSION_BUFFER (1024 * 4) */
-{{else}}
+{{#if (helper_usbx_has_parameter this 'ux_host_class_hid_decompression_buffer')}}
 #define UX_HOST_CLASS_HID_DECOMPRESSION_BUFFER {{ux_host_class_hid_decompression_buffer}}
+{{else}}
+/* #define UX_HOST_CLASS_HID_DECOMPRESSION_BUFFER (1024 * 4) */
 {{/if}}
 
 /* Defined, this value represents the maximum number of HID usages for a HID device.
    Default is 2048 but for simple HID devices like keyboard and mouse it can be reduced a lot. */
-{{#if (eq ux_host_class_hid_usages 2048)}}
-/* #define UX_HOST_CLASS_HID_USAGES (1024 * 2) */
-{{else}}
+{{#if (helper_usbx_has_parameter this 'ux_host_class_hid_usages')}}
 #define UX_HOST_CLASS_HID_USAGES {{ux_host_class_hid_usages}}
+{{else}}
+/* #define UX_HOST_CLASS_HID_USAGES (1024 * 2) */
 {{/if}}
 
 /* Define HID report transfer timeout value in millisecond.
    The default is 10000 milliseconds.  */
-{{#if (eq ux_host_class_hid_report_transfer_timeout 10000)}}
-/* #define UX_HOST_CLASS_HID_REPORT_TRANSFER_TIMEOUT 10000 */
-{{else}}
+{{#if (helper_usbx_has_parameter this 'ux_host_class_hid_report_transfer_timeout')}}
 #define UX_HOST_CLASS_HID_REPORT_TRANSFER_TIMEOUT {{ux_host_class_hid_report_transfer_timeout}}
+{{else}}
+/* #define UX_HOST_CLASS_HID_REPORT_TRANSFER_TIMEOUT 10000 */
 {{/if}}
 
 /* Defined, host HID interrupt OUT transfer is supported.  */
@@ -679,8 +698,9 @@ extern "C" {
 {{/if}}
 {{!-- END of hid_core --}}
 {{/with}}
+{{/if}}
 {{!-- START of keyboard_core --}}
-{{#if host_keyboard}}
+{{#if (and hid_class host_keyboard)}}
 {{#with keyboard_core~}}
 /* By default, each key in each HID report from the device is reported by ux_host_class_hid_keyboard_key_get
    (a HID report from the device is received whenever there is a change in a key state i.e. when a key is pressed
@@ -723,52 +743,53 @@ extern "C" {
 {{/if}}
 
 /* Thread priority of Keyboard host.  */
-{{#if (eq ux_thread_priority_keyboard 5)}}
-/* #define UX_THREAD_PRIORITY_KEYBOARD 5 */
-{{else}}
+{{#if (and @root.usbx_rtos (helper_usbx_has_parameter this 'ux_thread_priority_keyboard'))}}
 #define UX_THREAD_PRIORITY_KEYBOARD {{ux_thread_priority_keyboard}}
+{{else}}
+/* #define UX_THREAD_PRIORITY_KEYBOARD 5 */
 {{/if}}
 {{!-- END of keyboard_core --}}
 {{/with}}
 {{/if}}
 {{!-- START of msc_core --}}
+{{#if msc_class}}
 {{#with msc_core~}}
 /* Defined, this value represents the maximum number of bytes that a storage payload can send/receive.
    The default is 8K bytes but can be reduced in memory constrained environments.  */
-{{#if (eq ux_host_class_storage_memory_buffer_size 8192)}}
-/* #define UX_HOST_CLASS_STORAGE_MEMORY_BUFFER_SIZE (1024 * 8) */
-{{else}}
+{{#if (helper_usbx_has_parameter this 'ux_host_class_storage_memory_buffer_size')}}
 #define UX_HOST_CLASS_STORAGE_MEMORY_BUFFER_SIZE {{ux_host_class_storage_memory_buffer_size}}
+{{else}}
+/* #define UX_HOST_CLASS_STORAGE_MEMORY_BUFFER_SIZE (1024 * 8) */
 {{/if}}
 
 /* Define USBX Mass Storage Thread Stack Size. The default is to use ux_thread_stack_size. */
-{{#if (eq ux_host_class_storage_thread_stack_size 2048)}}
-/* #define UX_HOST_CLASS_STORAGE_THREAD_STACK_SIZE (1024 * 2) */
-{{else}}
+{{#if (and @root.usbx_rtos (helper_usbx_has_parameter this 'ux_host_class_storage_thread_stack_size'))}}
 #define UX_HOST_CLASS_STORAGE_THREAD_STACK_SIZE {{ux_host_class_storage_thread_stack_size}}
+{{else}}
+/* #define UX_HOST_CLASS_STORAGE_THREAD_STACK_SIZE (1024 * 2) */
 {{/if}}
 
 /* Defined, This value represents the priority of storage class thread.  */
-{{#if (eq ux_host_class_storage_thread_priority_class 5)}}
-/* #define UX_OS_HOST_CLASS_STORAGE_THREAD_PRIORITY_CLASS 5 */
+{{#if (and @root.usbx_rtos (helper_usbx_has_parameter this 'ux_host_class_storage_thread_priority_class'))}}
+#define UX_HOST_OS_CLASS_STORAGE_THREAD_PRIORITY_CLASS {{ux_host_class_storage_thread_priority_class}}
 {{else}}
-#define UX_OS_HOST_CLASS_STORAGE_THREAD_PRIORITY_CLASS {{ux_host_class_storage_thread_priority_class}}
+/* #define UX_HOST_OS_CLASS_STORAGE_THREAD_PRIORITY_CLASS 5 */
 {{/if}}
 
 /* Defined, this value represents the maximum number of SCSI logical units represented in the
    host storage class driver.  */
-{{#if (eq more.ux_max_host_lun 1)}}
-/* #define UX_MAX_HOST_LUN 1 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_max_host_lun')}}
 #define UX_MAX_HOST_LUN {{more.ux_max_host_lun}}
+{{else}}
+/* #define UX_MAX_HOST_LUN 1 */
 {{/if}}
 
 /* Defined, this value represents the maximum number of media for the host storage class.
    Default is 8 but for memory constrained resource systems this can ne reduced to 1. */
-{{#if (eq more.ux_host_class_storage_max_media 2)}}
-/* #define UX_HOST_CLASS_STORAGE_MAX_MEDIA 2 */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_host_class_storage_max_media')}}
 #define UX_HOST_CLASS_STORAGE_MAX_MEDIA {{more.ux_host_class_storage_max_media}}
+{{else}}
+/* #define UX_HOST_CLASS_STORAGE_MAX_MEDIA 2 */
 {{/if}}
 
 /* Defined, this value includes code to handle storage devices that use the CB
@@ -776,7 +797,7 @@ extern "C" {
    protocols are obsolete, being superseded by the Bulk Only Transport (BOT) protocol
    which virtually all modern storage devices use.
 */
-{{#if more.ux_host_class_storage_include_legacy_protocol_support}}
+{{#if (and @root.usbx_rtos more.ux_host_class_storage_include_legacy_protocol_support)}}
 #define UX_HOST_CLASS_STORAGE_INCLUDE_LEGACY_PROTOCOL_SUPPORT
 {{else}}
 /* #define UX_HOST_CLASS_STORAGE_INCLUDE_LEGACY_PROTOCOL_SUPPORT */
@@ -785,10 +806,10 @@ extern "C" {
 /* Defined, this value represents the maximum size of single transfers for the SCSI data phase.
    By default it's 1024.
 */
-{{#if (eq more.ux_host_class_storage_max_transfer_size 1024)}}
-/* #define UX_HOST_CLASS_STORAGE_MAX_TRANSFER_SIZE (1024 * 1)  */
-{{else}}
+{{#if (helper_usbx_has_parameter more 'ux_host_class_storage_max_transfer_size')}}
 #define UX_HOST_CLASS_STORAGE_MAX_TRANSFER_SIZE {{more.ux_host_class_storage_max_transfer_size}}
+{{else}}
+/* #define UX_HOST_CLASS_STORAGE_MAX_TRANSFER_SIZE (1024 * 1)  */
 {{/if}}
 
 /* Defined, this macro will remove the FileX dependency of host storage.
@@ -801,24 +822,28 @@ extern "C" {
    - ux_host_class_storage_media_unlock : unlock media
    Note it's forced defined/enabled in standalone mode of usbx.
 */
-{{#if more.ux_host_class_storage_no_filex }}
+{{#if (or (eq @root.usbx_cxt.core.basic.usb_core_system.ux_standalone 'No OS') more.ux_host_class_storage_no_filex)}}
 #define UX_HOST_CLASS_STORAGE_NO_FILEX
 {{else}}
 /* #define UX_HOST_CLASS_STORAGE_NO_FILEX  */
 {{/if}}
 {{!-- END of msc_core --}}
 {{/with}}
+{{/if}}
 {{!-- START of hub_core --}}
+{{#if hub_class}}
 {{#with hub_core~}}
 /* Define USBX max root hub port (1 ~ n).  */
-{{#if (eq ux_max_roothub_port 4)}}
-/* #define UX_MAX_ROOTHUB_PORT 4 */
-{{else}}
+{{#if (helper_usbx_has_parameter this 'ux_max_roothub_port')}}
 #define UX_MAX_ROOTHUB_PORT {{ux_max_roothub_port}}
+{{else}}
+/* #define UX_MAX_ROOTHUB_PORT 4 */
 {{/if}}
 {{!-- END of hub_core --}}
 {{/with}}
+{{/if}}
 {{!-- START of audio_core --}}
+{{#if audio_class}}
 {{#with audio_core~}}
 {{!-- START of ux_host_class_audio_2_support --}}
 /* Defined, host audio UAC 2.0 is supported.  */
@@ -846,6 +871,7 @@ extern "C" {
 {{/if}}
 {{!-- END of audio_core --}}
 {{/with}}
+{{/if}}
 {{!-- END of host_class --}}
 {{/with}}
 {{/with}}

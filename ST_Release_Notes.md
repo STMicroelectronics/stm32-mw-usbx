@@ -14,6 +14,49 @@ software comes with enhanced online documentation, with flowcharts and user sequ
 More documentation is available at [**USBX SW Pack online documentation**](https://dev.st.com/stm32cube-docs/mw-usbx/latest/en/index.html)
 
 # Update history
+<label for="collapse-section-2.3.0" aria-hidden="true">__2.3.0 / 26-October-2026__</label>
+<div>
+
+## Main changes
+- Update of USBX to [**USBX V6.5.2 version**](https://github.com/eclipse-threadx/usbx/releases/tag/v6.5.2.202603_rel).
+- Miscellaneous updates to .config files.
+- Fixes to provide full audio class support.
+
+## Contents
+- USBX full stack support (device and host classes), for both bare‑metal and RTOS, with STM32 PCD/HCD integration and USB device descriptor management.
+
+## Known limitations
+
+- None
+
+## Development toolchains and compilers
+
+- IAR Embedded Workbench for ARM (EWARM) toolchain V9.60.3 + ST-LINK
+- MDK-ARM Keil uVision V5.42
+- STM32CubeIDE for Visual Studio Code (GCC13 compiler)
+
+## Supported devices and boards
+
+- STM32C5 series.
+- STM32G5 series.
+- STM32V8 series.
+- STM32H7P series.
+
+## Backward compatibility
+
+- None
+
+## Dependencies
+
+- STM32C5xx HAL Drivers V2.2.0
+- STM32G5xx HAL Drivers V2.0.0
+- STM32V8xx HAL Drivers V2.1.0-beta.1.0
+- STM32H7Pxx HAL Drivers V2.0.0
+- FreeRTOS SW Pack V2.0.0 (required when selecting RTOS mode)
+- FileX SW Pack V2.0.0 (required when selecting MSC Host class)
+
+</div>
+
 <label for="collapse-section-2.2.0" aria-hidden="true">__2.2.0 / 21-September-2026__</label>
 <div>
 

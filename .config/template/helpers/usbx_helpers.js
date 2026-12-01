@@ -86,6 +86,38 @@ function helper_usbx_is_greater(a, b) {
 }
 
 /**
+ * Checks whether a configuration object explicitly contains a parameter.
+ * Unlike a truthiness check, configured zero and false values are present.
+ * @param {object} configuration - The parameter's containing object.
+ * @param {string} parameter - The parameter name.
+ * @returns {boolean}
+ */
+function helper_usbx_has_parameter(configuration, parameter) {
+  return configuration != null && Object.prototype.hasOwnProperty.call(configuration, parameter);
+}
+
+const USBX_C_KEYWORDS = new Set([
+  'auto', 'break', 'case', 'char', 'const', 'continue', 'default', 'do', 'double',
+  'else', 'enum', 'extern', 'float', 'for', 'goto', 'if', 'inline', 'int', 'long',
+  'register', 'restrict', 'return', 'short', 'signed', 'sizeof', 'static', 'struct',
+  'switch', 'typedef', 'union', 'unsigned', 'void', 'volatile', 'while',
+  'alignas', 'alignof', 'bool', 'constexpr', 'false', 'nullptr', 'static_assert',
+  'thread_local', 'true', 'typeof', 'typeof_unqual',
+]);
+
+/**
+ * Validates a user-defined global C function name. Leading underscores are
+ * excluded because these identifiers are reserved at file scope.
+ * @param {string} value
+ * @returns {boolean}
+ */
+function helper_usbx_is_c_identifier(value) {
+  return typeof value === 'string' && value.length <= 40 &&
+    /^[A-Za-z][A-Za-z0-9_]*$/.test(value) && value.trim() === value &&
+    !USBX_C_KEYWORDS.has(value);
+}
+
+/**
  * Checks whether a device-context binding refers to an IP running in HOST mode.
  * In DRD configurations, a "device instance" selector can legitimately point to a controller configured as HOST.
  * @param {object|string} inputParameter - The bound device instance or raw selection string.
@@ -231,26 +263,31 @@ const USBX_DEVICE_ENDPOINT_ALLOCATIONS = [
   {
     path: 'audio_interface.usbd_audio_endpoint_in_addr',
     direction: 'in',
-    isEnabled: (deviceClassConfig) => deviceClassConfig?.audio_class === true,
+    isEnabled: (deviceClassConfig) =>
+      deviceClassConfig?.audio_class === true &&
+      deviceClassConfig?.audio_core?.audio_recording === true,
   },
   {
     path: 'audio_interface.usbd_audio_endpoint_out_addr',
     direction: 'out',
-    isEnabled: (deviceClassConfig) => deviceClassConfig?.audio_class === true,
+    isEnabled: (deviceClassConfig) =>
+      deviceClassConfig?.audio_class === true &&
+      deviceClassConfig?.audio_core?.audio_playback === true,
   },
   {
     path: 'audio_interface.usbd_audio_endpoint_interrupt_addr',
     direction: 'in',
     isEnabled: (deviceClassConfig) =>
       deviceClassConfig?.audio_class === true &&
-      deviceClassConfig?.audio_core?.audio_control_interrupt_enable === true,
+      deviceClassConfig?.audio_core?.more?.audio_interrupt_support === true,
   },
   {
     path: 'audio_interface.usbd_audio_endpoint_feedback_addr',
     direction: 'in',
     isEnabled: (deviceClassConfig) =>
       deviceClassConfig?.audio_class === true &&
-      deviceClassConfig?.audio_core?.audio_feedback_support === true,
+      deviceClassConfig?.audio_core?.audio_playback === true &&
+      deviceClassConfig?.audio_core?.more?.audio_feedback_support === true,
   },
   {
     path: 'video_interface.usbd_video_endpoint_in_addr',
@@ -391,6 +428,60 @@ function helper_usbx_has_duplicate_device_endpoint_address(deviceClassConfig, en
 }
 
 /**
+ * Checks whether an audio data endpoint max packet size is too small for the
+ * configured sampling frequency, channel count and bit resolution.
+ * One extra sample is reserved on the playback endpoint when the feedback
+ * endpoint is used, as the host may then send one more sample per packet.
+ * @param {object} deviceClassConfig
+ * @param {'in'|'out'} direction
+ * @param {boolean} highSpeed
+ * @returns {boolean}
+ */
+function helper_usbx_audio_endpoint_packet_too_small(deviceClassConfig, direction, highSpeed) {
+  try {
+    const audioCore = deviceClassConfig?.audio_core;
+    const endpoints = deviceClassConfig?.audio_interface?.more;
+    const isOut = direction === 'out';
+
+    if (deviceClassConfig?.audio_class !== true || !audioCore?.more || !endpoints) {
+      return false;
+    }
+
+    if ((isOut ? audioCore.audio_playback : audioCore.audio_recording) !== true) {
+      return false;
+    }
+
+    if (highSpeed && deviceClassConfig?.device_descriptor_config?.usbd_high_speed_supported !== true) {
+      return false;
+    }
+
+    const prefix = `usbd_audio_endpoint_${isOut ? 'out' : 'in'}_${highSpeed ? 'hs' : 'fs'}`;
+    const maxPacketSize = Number(endpoints[`${prefix}_mps`]);
+    const bInterval = Number(endpoints[`${prefix}_binterval`]);
+    const frequency = Number(audioCore.more.usbd_audio_sampling_frequency);
+    const channels = Number(audioCore.more.usbd_audio_channel_count);
+    const bits = Number(audioCore.more.usbd_audio_resolution_bits);
+
+    if (![maxPacketSize, bInterval, frequency, channels, bits].every(Number.isFinite) || bInterval < 1) {
+      return false;
+    }
+
+    /* Isochronous bInterval: one packet every 2^(bInterval-1) (micro)frames.  */
+    const packetsPerSecond = (highSpeed ? 8000 : 1000) / Math.pow(2, bInterval - 1);
+    let samplesPerPacket = Math.ceil(frequency / packetsPerSecond);
+
+    if (isOut && audioCore.more.audio_feedback_support === true) {
+      samplesPerPacket += 1;
+    }
+
+    return maxPacketSize < samplesPerPacket * channels * Math.ceil(bits / 8);
+  } catch (e) {
+    console.error(`[ERROR] usbx_helpers: ${e}`);
+    return false;
+  }
+}
+
+/**
  * Checks whether any instance selection references a high-speed USB instance.
  * @param {unknown} value
  * @returns {boolean}
@@ -508,6 +599,8 @@ module.exports = {
   helper_usbx_controllers_is_enabled,
   helper_usbx_array_length,
   helper_usbx_is_greater,
+  helper_usbx_has_parameter,
+  helper_usbx_is_c_identifier,
   helper_usbx_is_host_instance,
   helper_usbx_is_device_instance,
   helper_usbx_get_ip_name,
@@ -516,6 +609,7 @@ module.exports = {
   helper_usbx_has_host_class_selected,
   helper_usbx_default_device_endpoint_address,
   helper_usbx_has_duplicate_device_endpoint_address,
+  helper_usbx_audio_endpoint_packet_too_small,
   helper_usbx_has_high_speed_instance_selected,
   helper_usbx_has_full_speed_instance_selected,
   helper_usb_ep_in_addr,

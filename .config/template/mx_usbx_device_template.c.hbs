@@ -370,12 +370,59 @@ UINT app_usbx_device_init(VOID)
   }
 {{/if}}
 {{#if audio_class}}
+{{#if audio_core.audio_playback}}
+  /* Initialize the audio playback stream parameters (host to device, OUT endpoint) */
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_endpoint_direction                              = UX_ENDPOINT_OUT;
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_callbacks.ux_device_class_audio_stream_change     = usbd_audio_playback_stream_change;
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_callbacks.ux_device_class_audio_stream_frame_done = usbd_audio_playback_stream_frame_done;
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_max_frame_buffer_nb                             = usbd_audio_playback_stream_get_max_frame_buffer_number();
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_max_frame_buffer_size                           = usbd_audio_playback_stream_get_max_frame_buffer_size();
+{{#if (helper_usbx_is_freertos @root.usbx_cxt.core.basic.usb_core_system.ux_standalone)}}
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_thread_entry                                    = ux_device_class_audio_read_thread_entry;
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_thread_stack_size                               = UX_THREAD_STACK_SIZE;
+{{#if audio_core.more.audio_feedback_support}}
+#ifdef UX_DEVICE_CLASS_AUDIO_FEEDBACK_SUPPORT
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_feedback_thread_entry                           = ux_device_class_audio_feedback_thread_entry;
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_feedback_thread_stack_size                      = UX_DEVICE_CLASS_AUDIO_FEEDBACK_THREAD_STACK_SIZE;
+#endif /* UX_DEVICE_CLASS_AUDIO_FEEDBACK_SUPPORT */
+{{/if}}
+{{else}}
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_task_function                                   = ux_device_class_audio_read_task_function;
+{{#if audio_core.more.audio_feedback_support}}
+#ifdef UX_DEVICE_CLASS_AUDIO_FEEDBACK_SUPPORT
+  audio_stream_parameter[USBD_AUDIO_PLAY_STREAM_INDEX].ux_device_class_audio_stream_parameter_feedback_task_function                          = ux_device_class_audio_feedback_task_function;
+#endif /* UX_DEVICE_CLASS_AUDIO_FEEDBACK_SUPPORT */
+{{/if}}
+{{/if}}
+
+{{/if}}
+{{#if audio_core.audio_recording}}
+  /* Initialize the audio recording stream parameters (device to host, IN endpoint) */
+  audio_stream_parameter[USBD_AUDIO_RECORD_STREAM_INDEX].ux_device_class_audio_stream_parameter_endpoint_direction                              = UX_ENDPOINT_IN;
+  audio_stream_parameter[USBD_AUDIO_RECORD_STREAM_INDEX].ux_device_class_audio_stream_parameter_callbacks.ux_device_class_audio_stream_change     = usbd_audio_recording_stream_change;
+  audio_stream_parameter[USBD_AUDIO_RECORD_STREAM_INDEX].ux_device_class_audio_stream_parameter_callbacks.ux_device_class_audio_stream_frame_done = usbd_audio_recording_stream_frame_done;
+  audio_stream_parameter[USBD_AUDIO_RECORD_STREAM_INDEX].ux_device_class_audio_stream_parameter_max_frame_buffer_nb                             = usbd_audio_recording_stream_get_max_frame_buffer_number();
+  audio_stream_parameter[USBD_AUDIO_RECORD_STREAM_INDEX].ux_device_class_audio_stream_parameter_max_frame_buffer_size                           = usbd_audio_recording_stream_get_max_frame_buffer_size();
+{{#if (helper_usbx_is_freertos @root.usbx_cxt.core.basic.usb_core_system.ux_standalone)}}
+  audio_stream_parameter[USBD_AUDIO_RECORD_STREAM_INDEX].ux_device_class_audio_stream_parameter_thread_entry                                    = ux_device_class_audio_write_thread_entry;
+  audio_stream_parameter[USBD_AUDIO_RECORD_STREAM_INDEX].ux_device_class_audio_stream_parameter_thread_stack_size                               = UX_THREAD_STACK_SIZE;
+{{else}}
+  audio_stream_parameter[USBD_AUDIO_RECORD_STREAM_INDEX].ux_device_class_audio_stream_parameter_task_function                                   = ux_device_class_audio_write_task_function;
+{{/if}}
+
+{{/if}}
   /* Initialize the audio class parameters for the device */
   audio_parameter.ux_device_class_audio_parameter_streams_nb                                         = USBD_AUDIO_STREAM_NUMBER;
   audio_parameter.ux_device_class_audio_parameter_streams                                            = audio_stream_parameter;
   audio_parameter.ux_device_class_audio_parameter_callbacks.ux_slave_class_audio_instance_activate   = usbd_audio_activate;
   audio_parameter.ux_device_class_audio_parameter_callbacks.ux_slave_class_audio_instance_deactivate = usbd_audio_deactivate;
   audio_parameter.ux_device_class_audio_parameter_callbacks.ux_device_class_audio_control_process    = usbd_audio_control_process;
+{{#if audio_core.more.audio_interrupt_support}}
+#ifdef UX_DEVICE_CLASS_AUDIO_INTERRUPT_SUPPORT
+  audio_parameter.ux_device_class_audio_parameter_status_size                                        = usbd_audio_interrupt_status_size();
+  audio_parameter.ux_device_class_audio_parameter_status_queue_size                                  = usbd_audio_interrupt_status_queue_size();
+#endif /* UX_DEVICE_CLASS_AUDIO_INTERRUPT_SUPPORT */
+{{/if}}
 
   /* Initialize the device audio class */
   status = ux_device_stack_class_register(_ux_system_slave_class_audio_name,

@@ -176,15 +176,22 @@ UINT _ux_hcd_stm32_entry(UX_HCD *hcd, UINT function, VOID *parameter)
     break;
 
   case UX_HCD_PROCESS_DONE_QUEUE:
-    /* Process periodic queue.  */
-    _ux_hcd_stm32_periodic_schedule(hcd_stm32);
-
-    /* Reset the SOF flag.  */
+  /* Process the periodic queue at most once per hardware SOF/uSOF tick.  */
     UX_DISABLE
-    hcd_stm32 -> ux_hcd_stm32_controller_flag &= ~UX_HCD_STM32_CONTROLLER_FLAG_SOF;
-    UX_RESTORE
+    if ((hcd_stm32 -> ux_hcd_stm32_controller_flag & UX_HCD_STM32_CONTROLLER_FLAG_SOF) != 0U)
+    {
+      hcd_stm32 -> ux_hcd_stm32_controller_flag &= ~UX_HCD_STM32_CONTROLLER_FLAG_SOF;
+      UX_RESTORE
 
-    status = UX_SUCCESS;
+      /* Process periodic queue.  */
+      _ux_hcd_stm32_periodic_schedule(hcd_stm32);
+    }
+    else
+    {
+      UX_RESTORE
+    }
+
+    status =  UX_SUCCESS;
     break;
 
   case UX_HCD_UNINITIALIZE:

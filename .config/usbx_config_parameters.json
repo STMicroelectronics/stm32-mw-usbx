@@ -22,11 +22,11 @@
               "title": "Middleware version",
               "comment": "label associated to the instance, can be overridden at sample level. In this case it becomes read-only.",
               "type": "string",
-              "default": "6.5.1",
+              "default": "6.5.2",
               "oneOf": [
                 {
-                  "title": "6.5.1",
-                  "const": "6.5.1"
+                  "title": "6.5.2",
+                  "const": "6.5.2"
                 }
               ]
             }
@@ -285,8 +285,34 @@
                           "type": "integer",
                           "unit": "byte",
                           "default": 8,
-                          "minimum": 1,
-                          "maximum": 255,
+                          "minimum": 8,
+                          "maximum": 256,
+                          "oneOf": [
+                            {
+                              "title": "8 bytes",
+                              "const": 8
+                            },
+                            {
+                              "title": "16 bytes",
+                              "const": 16
+                            },
+                            {
+                              "title": "32 bytes",
+                              "const": 32
+                            },
+                            {
+                              "title": "64 bytes",
+                              "const": 64
+                            },
+                            {
+                              "title": "128 bytes",
+                              "const": 128
+                            },
+                            {
+                              "title": "256 bytes",
+                              "const": 256
+                            }
+                          ],
                           "display_format": [
                             "dec",
                             "hex"
@@ -311,18 +337,11 @@
                           "type": "integer",
                           "unit": "tick",
                           "default": 100,
-                          "minimum": 0,
+                          "minimum": 1,
                           "maximum": 7158,
                           "display_format": [
                             "dec",
                             "hex"
-                          ],
-                          "actions": [
-                            {
-                              "type": "enable",
-                              "condition": "$core.basic.usb_core_system.ux_standalone != 'No OS'",
-                              "message": "Select FreeRTOS as the operating system to configure this setting."
-                            }
                           ]
                         },
                         "ux_control_transfer_timeout": {
@@ -1647,9 +1666,25 @@
                         }
                       ],
                       "properties": {
-                        "audio_feedback_support": {
-                          "title": "Device audio feedback support",
-                          "description": "Use an audio feedback endpoint (asynchronous audio) to report the actual sampling rate to the host and help keep host and device clocks synchronized.",
+                        "usbd_audio_version": {
+                          "title": "Audio class version",
+                          "description": "USB Audio Class specification implemented by the device. It selects the audio descriptors layout, the interface protocol and the control request handler generated in mx_usbx_device_audio.c.",
+                          "type": "string",
+                          "oneOf": [
+                            {
+                              "title": "Audio 1.0 (UAC1)",
+                              "const": "1.0"
+                            },
+                            {
+                              "title": "Audio 2.0 (UAC2)",
+                              "const": "2.0"
+                            }
+                          ],
+                          "default": "2.0"
+                        },
+                        "audio_playback": {
+                          "title": "Device audio playback",
+                          "description": "Enable the audio playback stream (host-to-device, Audio OUT endpoint). Generates the playback stream callbacks in mx_usbx_device_audio_play.c.",
                           "type": "boolean",
                           "oneOf": [
                             {
@@ -1661,21 +1696,51 @@
                               "const": false
                             }
                           ],
-                          "default": false
-                        },
-                        "ux_device_class_audio_feedback_endpoint_buffer_size": {
-                          "title": "Audio feedback endpoint buffer size",
-                          "description": "Buffer size in bytes for the audio feedback endpoint. Used only when the endpoint buffer owner is set to 'Class Managed'. Typically larger than the endpoint's maximum packet size.",
-                          "type": "integer",
-                          "unit": "byte",
-                          "default": 8,
-                          "minimum": 1,
-                          "maximum": 1024,
+                          "variables": [
+                            {
+                              "on": "update-value",
+                              "condition": "$value == true",
+                              "name": "Audio_Play_Device_Class",
+                              "value": true
+                            }
+                          ],
+                          "default": true,
                           "actions": [
                             {
-                              "type": "enable",
-                              "condition": "$core.basic.device_class.audio_core.audio_feedback_support",
-                              "message": "Enable device audio feedback support to configure this setting."
+                              "type": "warning",
+                              "condition": "!$core.basic.device_class.audio_core.audio_playback && !$core.basic.device_class.audio_core.audio_recording",
+                              "message": "Select at least one audio stream: playback or recording."
+                            }
+                          ]
+                        },
+                        "audio_recording": {
+                          "title": "Device audio recording",
+                          "description": "Enable the audio recording stream (device-to-host, Audio IN endpoint). Generates the recording stream callbacks in mx_usbx_device_audio_record.c.",
+                          "type": "boolean",
+                          "oneOf": [
+                            {
+                              "title": "Activate",
+                              "const": true
+                            },
+                            {
+                              "title": "Deactivate",
+                              "const": false
+                            }
+                          ],
+                          "variables": [
+                            {
+                              "on": "update-value",
+                              "condition": "$value == true",
+                              "name": "Audio_Record_Device_Class",
+                              "value": true
+                            }
+                          ],
+                          "default": false,
+                          "actions": [
+                            {
+                              "type": "warning",
+                              "condition": "!$core.basic.device_class.audio_core.audio_playback && !$core.basic.device_class.audio_core.audio_recording",
+                              "message": "Select at least one audio stream: playback or recording."
                             }
                           ]
                         },
@@ -1683,9 +1748,32 @@
                           "type": "object",
                           "title": "More",
                           "properties": {
+                            "audio_feedback_support": {
+                              "title": "Device audio feedback support",
+                              "description": "Use an audio feedback endpoint (asynchronous audio) to report the actual sampling rate to the host and help keep host and device clocks synchronized.",
+                              "type": "boolean",
+                              "oneOf": [
+                                {
+                                  "title": "Activate",
+                                  "const": true
+                                },
+                                {
+                                  "title": "Deactivate",
+                                  "const": false
+                                }
+                              ],
+                              "default": false,
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback",
+                                  "message": "Enable device audio playback to configure this setting."
+                                }
+                              ]
+                            },
                             "audio_interrupt_support": {
                               "title": "Device audio interrupt endpoint support",
-                              "description": "Use the optional Audio interrupt endpoint, if your audio descriptors define it (for control or status notifications).",
+                              "description": "Add the optional Audio interrupt IN endpoint to the audio control interface, used to send status notifications to the host (2-byte status word in UAC 1.0, 6-byte interrupt data message in UAC 2.0).",
                               "type": "boolean",
                               "oneOf": [
                                 {
@@ -1698,6 +1786,239 @@
                                 }
                               ],
                               "default": false
+                            },
+                            "usbd_audio_channel_count": {
+                              "title": "Audio channel count",
+                              "description": "Number of logical audio channels carried by the record and playback streams. Reported in the Audio descriptors (USBD_AUDIO_CHANNEL_COUNT) and used to derive the channel map (USBD_AUDIO_CHANNEL_MAP): front center for mono, otherwise the first channels starting from front left. The UAC 2.0 feature unit descriptor is built for two channels.",
+                              "type": "integer",
+                              "default": 2,
+                              "minimum": 1,
+                              "maximum": 8,
+                              "actions": [
+                                {
+                                  "type": "warning",
+                                  "condition": "$core.basic.device_class.audio_core.usbd_audio_version == '2.0' && $core.basic.device_class.audio_core.more.usbd_audio_channel_count != 2",
+                                  "message": "The Audio 2.0 feature unit descriptor declares controls for two channels only. Select 2 channels or use Audio 1.0."
+                                }
+                              ]
+                            },
+                            "usbd_audio_resolution_bits": {
+                              "title": "Audio bit resolution",
+                              "description": "Number of bits per audio sample reported in the Audio format type descriptors (USBD_AUDIO_RES_BIT). The subslot (UAC 2.0) or subframe (UAC 1.0) size in bytes (USBD_AUDIO_RES_BYTE) is derived from this value.",
+                              "type": "integer",
+                              "unit": "bit",
+                              "oneOf": [
+                                {
+                                  "title": "8 bits",
+                                  "const": 8
+                                },
+                                {
+                                  "title": "16 bits",
+                                  "const": 16
+                                },
+                                {
+                                  "title": "24 bits",
+                                  "const": 24
+                                },
+                                {
+                                  "title": "32 bits",
+                                  "const": 32
+                                }
+                              ],
+                              "default": 16
+                            },
+                            "usbd_audio_sampling_frequency": {
+                              "title": "Audio sampling frequency",
+                              "description": "Sampling frequency in Hz reported by the Audio clock source. It is returned to the host on the GET CUR and GET RANGE Sampling Frequency Control requests handled in mx_usbx_device_audio.c.",
+                              "type": "integer",
+                              "unit": "Hz",
+                              "oneOf": [
+                                {
+                                  "title": "8000 Hz",
+                                  "const": 8000
+                                },
+                                {
+                                  "title": "16000 Hz",
+                                  "const": 16000
+                                },
+                                {
+                                  "title": "22050 Hz",
+                                  "const": 22050
+                                },
+                                {
+                                  "title": "32000 Hz",
+                                  "const": 32000
+                                },
+                                {
+                                  "title": "44100 Hz",
+                                  "const": 44100
+                                },
+                                {
+                                  "title": "48000 Hz",
+                                  "const": 48000
+                                },
+                                {
+                                  "title": "88200 Hz",
+                                  "const": 88200
+                                },
+                                {
+                                  "title": "96000 Hz",
+                                  "const": 96000
+                                },
+                                {
+                                  "title": "192000 Hz",
+                                  "const": 192000
+                                }
+                              ],
+                              "default": 48000
+                            },
+                            "usbd_audio_play_volume_min": {
+                              "title": "Playback volume minimum",
+                              "description": "Minimum volume of the playback feature unit, in dB. Returned to the host in the GET RANGE Volume Control request.",
+                              "type": "integer",
+                              "unit": "dB",
+                              "default": -37,
+                              "minimum": -127,
+                              "maximum": 127,
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback",
+                                  "message": "Enable device audio playback to configure this setting."
+                                }
+                              ]
+                            },
+                            "usbd_audio_play_volume_max": {
+                              "title": "Playback volume maximum",
+                              "description": "Maximum volume of the playback feature unit, in dB. Returned to the host in the GET RANGE Volume Control request.",
+                              "type": "integer",
+                              "unit": "dB",
+                              "default": 0,
+                              "minimum": -127,
+                              "maximum": 127,
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback",
+                                  "message": "Enable device audio playback to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$core.basic.device_class.audio_core.more.usbd_audio_play_volume_max <= $core.basic.device_class.audio_core.more.usbd_audio_play_volume_min",
+                                  "message": "The maximum playback volume must be greater than the minimum playback volume."
+                                }
+                              ]
+                            },
+                            "usbd_audio_play_volume_res": {
+                              "title": "Playback volume resolution",
+                              "description": "Volume step of the playback feature unit, in dB. Returned to the host in the GET RANGE Volume Control request.",
+                              "type": "integer",
+                              "unit": "dB",
+                              "default": 1,
+                              "minimum": 1,
+                              "maximum": 127,
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback",
+                                  "message": "Enable device audio playback to configure this setting."
+                                }
+                              ]
+                            },
+                            "usbd_audio_play_volume_default": {
+                              "title": "Playback volume default",
+                              "description": "Volume applied to the playback feature unit when the device is configured, in dB. Returned to the host in the GET CUR Volume Control request.",
+                              "type": "integer",
+                              "unit": "dB",
+                              "default": 0,
+                              "minimum": -127,
+                              "maximum": 127,
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback",
+                                  "message": "Enable device audio playback to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "($core.basic.device_class.audio_core.more.usbd_audio_play_volume_default < $core.basic.device_class.audio_core.more.usbd_audio_play_volume_min) || ($core.basic.device_class.audio_core.more.usbd_audio_play_volume_default > $core.basic.device_class.audio_core.more.usbd_audio_play_volume_max)",
+                                  "message": "The default playback volume must be between the minimum and the maximum playback volume."
+                                }
+                              ]
+                            },
+                            "usbd_audio_record_volume_min": {
+                              "title": "Recording volume minimum",
+                              "description": "Minimum volume of the recording feature unit, in dB. Returned to the host in the GET RANGE Volume Control request.",
+                              "type": "integer",
+                              "unit": "dB",
+                              "default": -37,
+                              "minimum": -127,
+                              "maximum": 127,
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_recording",
+                                  "message": "Enable device audio recording to configure this setting."
+                                }
+                              ]
+                            },
+                            "usbd_audio_record_volume_max": {
+                              "title": "Recording volume maximum",
+                              "description": "Maximum volume of the recording feature unit, in dB. Returned to the host in the GET RANGE Volume Control request.",
+                              "type": "integer",
+                              "unit": "dB",
+                              "default": 0,
+                              "minimum": -127,
+                              "maximum": 127,
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_recording",
+                                  "message": "Enable device audio recording to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$core.basic.device_class.audio_core.more.usbd_audio_record_volume_max <= $core.basic.device_class.audio_core.more.usbd_audio_record_volume_min",
+                                  "message": "The maximum recording volume must be greater than the minimum recording volume."
+                                }
+                              ]
+                            },
+                            "usbd_audio_record_volume_res": {
+                              "title": "Recording volume resolution",
+                              "description": "Volume step of the recording feature unit, in dB. Returned to the host in the GET RANGE Volume Control request.",
+                              "type": "integer",
+                              "unit": "dB",
+                              "default": 1,
+                              "minimum": 1,
+                              "maximum": 127,
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_recording",
+                                  "message": "Enable device audio recording to configure this setting."
+                                }
+                              ]
+                            },
+                            "usbd_audio_record_volume_default": {
+                              "title": "Recording volume default",
+                              "description": "Volume applied to the recording feature unit when the device is configured, in dB. Returned to the host in the GET CUR Volume Control request.",
+                              "type": "integer",
+                              "unit": "dB",
+                              "default": 0,
+                              "minimum": -127,
+                              "maximum": 127,
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_recording",
+                                  "message": "Enable device audio recording to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "($core.basic.device_class.audio_core.more.usbd_audio_record_volume_default < $core.basic.device_class.audio_core.more.usbd_audio_record_volume_min) || ($core.basic.device_class.audio_core.more.usbd_audio_record_volume_default > $core.basic.device_class.audio_core.more.usbd_audio_record_volume_max)",
+                                  "message": "The default recording volume must be between the minimum and the maximum recording volume."
+                                }
+                              ]
                             }
                           }
                         }
@@ -1728,7 +2049,7 @@
                           "actions": [
                             {
                               "type": "set",
-                              "condition": "$core.basic.device_class.audio_class",
+                              "condition": "$core.basic.device_class.audio_core.audio_recording",
                               "computed": {
                                 "default": "$common.helper_usbx_default_device_endpoint_address($core.basic.device_class, 'audio_interface.usbd_audio_endpoint_in_addr')"
                               },
@@ -1738,6 +2059,11 @@
                               "type": "warning",
                               "condition": "$common.helper_usbx_has_duplicate_device_endpoint_address($core.basic.device_class, 'audio_interface.usbd_audio_endpoint_in_addr')",
                               "message": "Please select a unique IN endpoint address. Another device class already uses this IN endpoint number."
+                            },
+                            {
+                              "type": "enable",
+                              "condition": "$core.basic.device_class.audio_core.audio_recording",
+                              "message": "Enable device audio recording to configure this setting."
                             }
                           ]
                         },
@@ -1755,7 +2081,7 @@
                           "actions": [
                             {
                               "type": "set",
-                              "condition": "$core.basic.device_class.audio_class",
+                              "condition": "$core.basic.device_class.audio_core.audio_playback",
                               "computed": {
                                 "default": "$common.helper_usbx_default_device_endpoint_address($core.basic.device_class, 'audio_interface.usbd_audio_endpoint_out_addr')"
                               },
@@ -1765,12 +2091,17 @@
                               "type": "warning",
                               "condition": "$common.helper_usbx_has_duplicate_device_endpoint_address($core.basic.device_class, 'audio_interface.usbd_audio_endpoint_out_addr')",
                               "message": "Please select a unique OUT endpoint address. Another device class already uses this OUT endpoint number."
+                            },
+                            {
+                              "type": "enable",
+                              "condition": "$core.basic.device_class.audio_core.audio_playback",
+                              "message": "Enable device audio playback to configure this setting."
                             }
                           ]
                         },
                         "usbd_audio_endpoint_feedback_addr": {
                           "title": "Endpoint feedback address",
-                          "description": "Endpoint number used for the optional Audio feedback IN endpoint. Keep it unique across all device classes; used only when the audio descriptors include a feedback endpoint.",
+                          "description": "Endpoint number used for the Audio feedback IN endpoint of the playback stream. Keep it unique among the IN endpoints of all device classes.",
                           "type": "integer",
                           "default": 2,
                           "minimum": 1,
@@ -1782,7 +2113,7 @@
                           "actions": [
                             {
                               "type": "set",
-                              "condition": "$core.basic.device_class.audio_core.audio_feedback_support",
+                              "condition": "$core.basic.device_class.audio_core.audio_playback && $core.basic.device_class.audio_core.more.audio_feedback_support",
                               "computed": {
                                 "default": "$common.helper_usbx_default_device_endpoint_address($core.basic.device_class, 'audio_interface.usbd_audio_endpoint_feedback_addr')"
                               },
@@ -1795,14 +2126,14 @@
                             },
                             {
                               "type": "enable",
-                              "condition": "$core.basic.device_class.audio_core.audio_feedback_support",
-                              "message": "Enable device audio feedback support to configure this setting."
+                              "condition": "$core.basic.device_class.audio_core.audio_playback && $core.basic.device_class.audio_core.more.audio_feedback_support",
+                              "message": "Enable device audio playback and feedback support to configure this setting."
                             }
                           ]
                         },
                         "usbd_audio_endpoint_interrupt_addr": {
                           "title": "Endpoint interrupt address",
-                          "description": "Endpoint number used for the optional Audio interrupt IN endpoint. Keep it unique across all device classes; used only when the audio descriptors include an interrupt endpoint.",
+                          "description": "Endpoint number used for the optional Audio interrupt IN endpoint of the audio control interface. Keep it unique among the IN endpoints of all device classes.",
                           "type": "integer",
                           "default": 3,
                           "minimum": 1,
@@ -1838,7 +2169,7 @@
                           "properties": {
                             "usbd_audio_endpoint_in_fs_mps": {
                               "title": "Endpoint IN full speed maximum packet size",
-                              "description": "Maximum packet size in bytes for the Audio IN endpoint at full speed. Choose a value that matches your audio format and available USB bandwidth.",
+                              "description": "Maximum packet size in bytes for the Audio IN endpoint at full speed. It must hold the samples of one packet: ceil(sampling frequency x packet interval) x channel count x bytes per sample. Also used as the recording frame buffer size.",
                               "type": "integer",
                               "default": 256,
                               "minimum": 1,
@@ -1846,11 +2177,23 @@
                               "display_format": [
                                 "dec",
                                 "hex"
+                              ],
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_recording",
+                                  "message": "Enable device audio recording to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$common.helper_usbx_audio_endpoint_packet_too_small($core.basic.device_class, 'in', false)",
+                                  "message": "The Audio IN full speed maximum packet size is too small for the selected sampling frequency, channel count, bit resolution and bInterval."
+                                }
                               ]
                             },
                             "usbd_audio_endpoint_in_fs_binterval": {
                               "title": "Endpoint IN full speed bInterval",
-                              "description": "Transfer interval for the Audio IN endpoint at full speed, in 1 ms frames. A value of 1 is typical for isochronous audio.",
+                              "description": "Transfer interval for the Audio IN endpoint at full speed: one packet every 2^(bInterval-1) frames of 1 ms. Audio 1.0 requires 1.",
                               "type": "integer",
                               "default": 1,
                               "minimum": 1,
@@ -1858,11 +2201,23 @@
                               "display_format": [
                                 "dec",
                                 "hex"
+                              ],
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_recording",
+                                  "message": "Enable device audio recording to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$core.basic.device_class.audio_core.usbd_audio_version == '1.0' && $core.basic.device_class.audio_interface.more.usbd_audio_endpoint_in_fs_binterval != 1",
+                                  "message": "Audio 1.0 isochronous data endpoints must use a full speed bInterval of 1."
+                                }
                               ]
                             },
                             "usbd_audio_endpoint_out_fs_mps": {
                               "title": "Endpoint OUT full speed maximum packet size",
-                              "description": "Maximum packet size in bytes for the Audio OUT endpoint at full speed. Choose a value that matches your audio format and available USB bandwidth.",
+                              "description": "Maximum packet size in bytes for the Audio OUT endpoint at full speed. It must hold the samples of one packet: ceil(sampling frequency x packet interval) x channel count x bytes per sample, plus one sample when the feedback endpoint is used. Also used as the playback frame buffer size.",
                               "type": "integer",
                               "default": 256,
                               "minimum": 1,
@@ -1870,11 +2225,23 @@
                               "display_format": [
                                 "dec",
                                 "hex"
+                              ],
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback",
+                                  "message": "Enable device audio playback to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$common.helper_usbx_audio_endpoint_packet_too_small($core.basic.device_class, 'out', false)",
+                                  "message": "The Audio OUT full speed maximum packet size is too small for the selected sampling frequency, channel count, bit resolution, bInterval and feedback setting."
+                                }
                               ]
                             },
                             "usbd_audio_endpoint_out_fs_binterval": {
                               "title": "Endpoint OUT full speed bInterval",
-                              "description": "Transfer interval for the Audio OUT endpoint at full speed, in 1 ms frames. A value of 1 is typical for isochronous audio.",
+                              "description": "Transfer interval for the Audio OUT endpoint at full speed: one packet every 2^(bInterval-1) frames of 1 ms. Audio 1.0 requires 1.",
                               "type": "integer",
                               "default": 1,
                               "minimum": 1,
@@ -1882,14 +2249,26 @@
                               "display_format": [
                                 "dec",
                                 "hex"
+                              ],
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback",
+                                  "message": "Enable device audio playback to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$core.basic.device_class.audio_core.usbd_audio_version == '1.0' && $core.basic.device_class.audio_interface.more.usbd_audio_endpoint_out_fs_binterval != 1",
+                                  "message": "Audio 1.0 isochronous data endpoints must use a full speed bInterval of 1."
+                                }
                               ]
                             },
                             "usbd_audio_endpoint_feedback_fs_mps": {
                               "title": "Endpoint feedback full speed maximum packet size",
-                              "description": "Maximum packet size in bytes for the Audio feedback endpoint at full speed (often 3 bytes for UAC feedback data).",
+                              "description": "Maximum packet size in bytes for the Audio feedback endpoint at full speed. The full speed feedback value is coded on 3 bytes (10.14 format); the USBX audio class rejects a smaller endpoint.",
                               "type": "integer",
                               "default": 3,
-                              "minimum": 1,
+                              "minimum": 3,
                               "maximum": 3,
                               "display_format": [
                                 "dec",
@@ -1898,14 +2277,14 @@
                               "actions": [
                                 {
                                   "type": "enable",
-                                  "condition": "$core.basic.device_class.audio_core.audio_feedback_support",
-                                  "message": "Enable device audio feedback support to configure this setting."
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback && $core.basic.device_class.audio_core.more.audio_feedback_support",
+                                  "message": "Enable device audio playback and feedback support to configure this setting."
                                 }
                               ]
                             },
                             "usbd_audio_endpoint_feedback_fs_binterval": {
                               "title": "Endpoint feedback full speed bInterval",
-                              "description": "Transfer interval for the Audio feedback endpoint at full speed, in 1 ms frames.",
+                              "description": "Transfer interval for the Audio feedback endpoint at full speed: one packet every 2^(bInterval-1) frames of 1 ms.",
                               "type": "integer",
                               "default": 1,
                               "minimum": 1,
@@ -1917,14 +2296,14 @@
                               "actions": [
                                 {
                                   "type": "enable",
-                                  "condition": "$core.basic.device_class.audio_core.audio_feedback_support",
-                                  "message": "Enable device audio feedback support to configure this setting."
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback && $core.basic.device_class.audio_core.more.audio_feedback_support",
+                                  "message": "Enable device audio playback and feedback support to configure this setting."
                                 }
                               ]
                             },
                             "usbd_audio_endpoint_interrupt_fs_mps": {
                               "title": "Endpoint interrupt full speed maximum packet size",
-                              "description": "Maximum packet size in bytes for the optional Audio interrupt endpoint at full speed, used for control or status notifications.",
+                              "description": "Maximum packet size in bytes for the optional Audio interrupt endpoint at full speed. It must hold one status message (2 bytes in UAC 1.0, 6 bytes in UAC 2.0).",
                               "type": "integer",
                               "default": 8,
                               "minimum": 1,
@@ -1938,6 +2317,11 @@
                                   "type": "enable",
                                   "condition": "$core.basic.device_class.audio_core.more.audio_interrupt_support",
                                   "message": "Enable device audio interrupt endpoint support to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$core.basic.device_class.audio_core.more.audio_interrupt_support && (($core.basic.device_class.audio_core.usbd_audio_version == '2.0' && $core.basic.device_class.audio_interface.more.usbd_audio_endpoint_interrupt_fs_mps < 6) || ($core.basic.device_class.audio_core.usbd_audio_version == '1.0' && $core.basic.device_class.audio_interface.more.usbd_audio_endpoint_interrupt_fs_mps < 2))",
+                                  "message": "The Audio interrupt endpoint must hold one status message: 6 bytes in Audio 2.0, 2 bytes in Audio 1.0."
                                 }
                               ]
                             },
@@ -1962,7 +2346,7 @@
                             },
                             "usbd_audio_endpoint_in_hs_mps": {
                               "title": "Endpoint IN high speed maximum packet size",
-                              "description": "Maximum packet size in bytes for the Audio IN endpoint at high speed. Must be large enough for the audio payload per (micro)frame.",
+                              "description": "Maximum packet size in bytes for the Audio IN endpoint at high speed. It must hold the samples of one packet: ceil(sampling frequency x packet interval) x channel count x bytes per sample. Also used as the recording frame buffer size when high speed is supported.",
                               "type": "integer",
                               "default": 512,
                               "minimum": 1,
@@ -1970,6 +2354,18 @@
                               "display_format": [
                                 "dec",
                                 "hex"
+                              ],
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_recording",
+                                  "message": "Enable device audio recording to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$common.helper_usbx_audio_endpoint_packet_too_small($core.basic.device_class, 'in', true)",
+                                  "message": "The Audio IN high speed maximum packet size is too small for the selected sampling frequency, channel count, bit resolution and bInterval."
+                                }
                               ]
                             },
                             "usbd_audio_endpoint_in_hs_binterval": {
@@ -1982,11 +2378,18 @@
                               "display_format": [
                                 "dec",
                                 "hex"
+                              ],
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_recording",
+                                  "message": "Enable device audio recording to configure this setting."
+                                }
                               ]
                             },
                             "usbd_audio_endpoint_out_hs_mps": {
                               "title": "Endpoint OUT high speed maximum packet size",
-                              "description": "Maximum packet size in bytes for the Audio OUT endpoint at high speed. Must be large enough for the audio payload per (micro)frame.",
+                              "description": "Maximum packet size in bytes for the Audio OUT endpoint at high speed. It must hold the samples of one packet: ceil(sampling frequency x packet interval) x channel count x bytes per sample, plus one sample when the feedback endpoint is used. Also used as the playback frame buffer size when high speed is supported.",
                               "type": "integer",
                               "default": 512,
                               "minimum": 1,
@@ -1994,6 +2397,18 @@
                               "display_format": [
                                 "dec",
                                 "hex"
+                              ],
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback",
+                                  "message": "Enable device audio playback to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$common.helper_usbx_audio_endpoint_packet_too_small($core.basic.device_class, 'out', true)",
+                                  "message": "The Audio OUT high speed maximum packet size is too small for the selected sampling frequency, channel count, bit resolution, bInterval and feedback setting."
+                                }
                               ]
                             },
                             "usbd_audio_endpoint_out_hs_binterval": {
@@ -2006,14 +2421,21 @@
                               "display_format": [
                                 "dec",
                                 "hex"
+                              ],
+                              "actions": [
+                                {
+                                  "type": "enable",
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback",
+                                  "message": "Enable device audio playback to configure this setting."
+                                }
                               ]
                             },
                             "usbd_audio_endpoint_feedback_hs_mps": {
                               "title": "Endpoint feedback high speed maximum packet size",
-                              "description": "Maximum packet size in bytes for the Audio feedback endpoint at high speed (often 3 bytes for UAC feedback data).",
+                              "description": "Maximum packet size in bytes for the Audio feedback endpoint at high speed. The high speed feedback value is coded on 4 bytes (16.16 format); the USBX audio class rejects a smaller endpoint.",
                               "type": "integer",
                               "default": 4,
-                              "minimum": 1,
+                              "minimum": 4,
                               "maximum": 4,
                               "display_format": [
                                 "dec",
@@ -2022,14 +2444,14 @@
                               "actions": [
                                 {
                                   "type": "enable",
-                                  "condition": "$core.basic.device_class.audio_core.audio_feedback_support",
-                                  "message": "Enable device audio feedback support to configure this setting."
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback && $core.basic.device_class.audio_core.more.audio_feedback_support",
+                                  "message": "Enable device audio playback and feedback support to configure this setting."
                                 }
                               ]
                             },
                             "usbd_audio_endpoint_feedback_hs_binterval": {
                               "title": "Endpoint feedback high speed bInterval",
-                              "description": "Transfer interval for the Audio feedback endpoint at high speed. For high speed isochronous/interrupt endpoints, bInterval uses the USB-defined encoding.",
+                              "description": "Transfer interval for the Audio feedback endpoint at high speed: one packet every 2^(bInterval-1) microframes of 125 microseconds.",
                               "type": "integer",
                               "default": 1,
                               "minimum": 1,
@@ -2041,14 +2463,14 @@
                               "actions": [
                                 {
                                   "type": "enable",
-                                  "condition": "$core.basic.device_class.audio_core.audio_feedback_support",
-                                  "message": "Enable device audio feedback support to configure this setting."
+                                  "condition": "$core.basic.device_class.audio_core.audio_playback && $core.basic.device_class.audio_core.more.audio_feedback_support",
+                                  "message": "Enable device audio playback and feedback support to configure this setting."
                                 }
                               ]
                             },
                             "usbd_audio_endpoint_interrupt_hs_mps": {
                               "title": "Endpoint interrupt high speed maximum packet size",
-                              "description": "Maximum packet size in bytes for the optional Audio interrupt endpoint at high speed, used for control or status notifications.",
+                              "description": "Maximum packet size in bytes for the optional Audio interrupt endpoint at high speed. It must hold one status message (2 bytes in UAC 1.0, 6 bytes in UAC 2.0).",
                               "type": "integer",
                               "default": 8,
                               "minimum": 1,
@@ -2062,6 +2484,11 @@
                                   "type": "enable",
                                   "condition": "$core.basic.device_class.audio_core.more.audio_interrupt_support",
                                   "message": "Enable device audio interrupt endpoint support to configure this setting."
+                                },
+                                {
+                                  "type": "warning",
+                                  "condition": "$core.basic.device_class.audio_core.more.audio_interrupt_support && (($core.basic.device_class.audio_core.usbd_audio_version == '2.0' && $core.basic.device_class.audio_interface.more.usbd_audio_endpoint_interrupt_hs_mps < 6) || ($core.basic.device_class.audio_core.usbd_audio_version == '1.0' && $core.basic.device_class.audio_interface.more.usbd_audio_endpoint_interrupt_hs_mps < 2))",
+                                  "message": "The Audio interrupt endpoint must hold one status message: 6 bytes in Audio 2.0, 2 bytes in Audio 1.0."
                                 }
                               ]
                             },
@@ -4030,7 +4457,7 @@
                       "description": "Activate the USB Host Mass Storage Class (MSC) so the host can access USB storage devices (for example, flash drives).",
                       "actions": [
                         {
-                          "type": "error",
+                          "type": "warning",
                           "condition": "($core.basic.host_class.msc_class) && (!$get('swproject.hasComponent', 'STM32CubeMX2 Config:FileX')) && (!$core.basic.host_class.msc_core.more.ux_host_class_storage_no_filex)",
                           "message": "Enable FileX or activate the 'No FileX' storage mode to continue with the USB host MSC class."
                         }
@@ -4137,7 +4564,14 @@
                                   "const": false
                                 }
                               ],
-                              "default": false
+                              "default": false,
+                              "actions": [
+                                {
+                                  "type": "error",
+                                  "condition": "($core.basic.host_class.msc_class) && (!$get('swproject.hasComponent', 'STM32CubeMX2 Config:FileX')) && (!$core.basic.host_class.msc_core.more.ux_host_class_storage_no_filex)",
+                                  "message": "Make sure that FileX is enabled or activate the 'No FileX' storage mode to continue with the USB host MSC class."
+                                }
+                              ]
                             },
                             "ux_host_class_storage_max_media": {
                               "title": "Maximum storage media",
@@ -4661,10 +5095,16 @@
                   "type": "string",
                   "title": "Device application thread name",
                   "description": "Name of the device application thread. This function is called when the device thread starts.",
-                  "min_length": 0,
+                  "min_length": 1,
                   "max_length": 40,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
                   "default": "app_ux_device_thread_entry",
                   "actions": [
+                    {
+                      "type": "error",
+                      "condition": "$core.applicative.usbx_device_generate_init_code && $core.basic.usb_core_system.ux_standalone != 'No OS' && $common.helper_usbx_has_device_class_selected($core.basic.device_class) && !$common.helper_usbx_is_c_identifier($core.applicative.usbx_device_application_thread_name)",
+                      "message": "Enter a non-keyword C function name of 1 to 40 characters, starting with a letter and containing only letters, digits or underscores."
+                    },
                     {
                       "type": "enable",
                       "condition": "($core.applicative.usbx_device_generate_init_code) && ($core.basic.usb_core_system.ux_standalone != 'No OS') && $common.helper_usbx_has_device_class_selected($core.basic.device_class)",
@@ -4737,10 +5177,16 @@
                   "type": "string",
                   "title": "Host application thread name",
                   "description": "Name of the host application thread. This function is called when the host thread starts.",
-                  "min_length": 0,
+                  "min_length": 1,
                   "max_length": 40,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
                   "default": "app_ux_host_thread_entry",
                   "actions": [
+                    {
+                      "type": "error",
+                      "condition": "$core.applicative.usbx_host_generate_init_code && $core.basic.usb_core_system.ux_standalone != 'No OS' && $common.helper_usbx_has_host_class_selected($core.basic.host_class) && !$common.helper_usbx_is_c_identifier($core.applicative.usbx_host_application_thread_name)",
+                      "message": "Enter a non-keyword C function name of 1 to 40 characters, starting with a letter and containing only letters, digits or underscores."
+                    },
                     {
                       "type": "enable",
                       "condition": "($core.applicative.usbx_host_generate_init_code) && ($core.basic.usb_core_system.ux_standalone != 'No OS') && $common.helper_usbx_has_host_class_selected($core.basic.host_class)",

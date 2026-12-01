@@ -1,0 +1,76 @@
+{{assign "usbxFilter" (JSONparse '{"cgroup": "STM32CubeMX2 Config", "csub": "USBX"}')~}}
+{{assign 'usbx_context' (@root.SWConfigurationAPI.getInstancesConfiguration @root.usbxFilter)~}}
+{{assign 'usbx_cxt' @root.usbx_context.[0].settings.parameters~}}
+{{!
+/**
+  ******************************************************************************
+  * @file    mx_usbx_device_audio_record_template.h.hbs
+  * @brief   USBX Device Audio recording applicative header file
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2025-2026 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the LICENSE file
+  * in the root directory of this software component.
+  * If no LICENSE file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+~}}
+/**
+  ******************************************************************************
+  * @file    mx_usbx_device_audio_record.h
+  * @brief   USBX Device Audio recording applicative header file
+{{> LICENSE}}
+
+/* Define to prevent recursive inclusion -------------------------------------*/
+#ifndef MX_USBX_DEVICE_AUDIO_RECORD_H
+#define MX_USBX_DEVICE_AUDIO_RECORD_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
+
+{{#with @root.usbx_cxt~}}
+/* Includes ------------------------------------------------------------------*/
+#include "ux_api.h"
+#include "ux_device_class_audio.h"
+/* Exported types ------------------------------------------------------------*/
+/* Exported constants --------------------------------------------------------*/
+{{#with core.basic.device_class~}}
+{{#if (and audio_class audio_core.audio_recording)}}
+/* Number of audio frame buffers queued by the USBX audio recording stream */
+#ifndef USBD_AUDIO_RECORD_FRAME_BUFFER_NUMBER
+#define USBD_AUDIO_RECORD_FRAME_BUFFER_NUMBER  2U
+#endif
+
+/* Size of an audio frame buffer, aligned on the Audio IN endpoint packet size */
+#ifndef USBD_AUDIO_RECORD_FRAME_BUFFER_SIZE
+{{#if device_descriptor_config.usbd_high_speed_supported}}
+#define USBD_AUDIO_RECORD_FRAME_BUFFER_SIZE    (({{audio_interface.more.usbd_audio_endpoint_in_fs_mps}}U > {{audio_interface.more.usbd_audio_endpoint_in_hs_mps}}U) ? {{audio_interface.more.usbd_audio_endpoint_in_fs_mps}}U : {{audio_interface.more.usbd_audio_endpoint_in_hs_mps}}U)
+{{else}}
+#define USBD_AUDIO_RECORD_FRAME_BUFFER_SIZE    {{audio_interface.more.usbd_audio_endpoint_in_fs_mps}}U
+{{/if}}
+#endif
+{{/if}}
+{{/with}}
+/* Exported macros -----------------------------------------------------------*/
+/* Exported functions prototypes -------------------------------------------- */
+{{#with core.basic.device_class~}}
+{{#if (and audio_class audio_core.audio_recording)}}
+VOID usbd_audio_recording_stream_change(UX_DEVICE_CLASS_AUDIO_STREAM *audio_record_stream,
+                                        ULONG alternate_setting);
+VOID usbd_audio_recording_stream_frame_done(UX_DEVICE_CLASS_AUDIO_STREAM *audio_record_stream,
+                                            ULONG length);
+ULONG usbd_audio_recording_stream_get_max_frame_buffer_number(VOID);
+ULONG usbd_audio_recording_stream_get_max_frame_buffer_size(VOID);
+{{/if}}
+{{/with}}
+
+#ifdef __cplusplus
+}
+#endif /* __cplusplus */
+
+#endif /* MX_USBX_DEVICE_AUDIO_RECORD_H */
+{{~/with~}}
